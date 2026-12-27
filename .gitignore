@@ -9,6 +9,7 @@ dist/
 *.log
 *.bak
 gecmis.json
+port.txt
 kurulum/
 apk/
 android-app/local.properties
