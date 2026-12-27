@@ -360,8 +360,20 @@ def active_cookie_source() -> str:
     return ""
 
 
+YOUTUBE_URL_RE = re.compile(r"^https?://(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\b", re.I)
+
+
+def ytdlp_safe_headers(url: str, headers: dict[str, str] | None) -> dict[str, str]:
+    """YouTube gibi sitelerde ham HTTP Cookie başlığı yt-dlp format seçimini bozar; güvenle temizler."""
+    if not headers:
+        return {}
+    if YOUTUBE_URL_RE.match(str(url or "").strip()):
+        return {}
+    return dict(headers)
+
+
 def base_opts() -> dict:
-    opts = {
+    opts: dict = {
         "quiet": True,
         "no_warnings": True,
         "noprogress": True,
@@ -373,6 +385,14 @@ def base_opts() -> dict:
     }
     if FFMPEG:
         opts["ffmpeg_location"] = FFMPEG
+    js_runtimes: dict = {}
+    if shutil.which("deno"):
+        js_runtimes["deno"] = {}
+    if shutil.which("node"):
+        js_runtimes["node"] = {}
+    if js_runtimes:
+        opts["js_runtimes"] = js_runtimes
+        opts["remote_components"] = ["ejs:github"]
     cookie_file = str(CONFIG.get("cookies_file") or "").strip()
     if cookie_file and Path(cookie_file).is_file():
         opts["cookiefile"] = cookie_file
@@ -447,6 +467,8 @@ def friendly_error(exc: Exception | str) -> str:
         )
     if "unable to obtain file audio codec" in low or "no audio" in low:
         return "Bu videoda ses parçası yok. Video (MP4) olarak indirmeyi dene."
+    if "requested format is not available" in low:
+        return "Bu video için istenen format alınamadı. Farklı bir kalite seçip veya tekrar deneyerek indirmeyi dene."
     if "private" in low:
         return "İçerik gizli veya özel olduğu için indirilemiyor."
     if "unavailable" in low:
@@ -512,9 +534,28 @@ def extract(url: str, extra: dict | None = None) -> dict:
     opts = base_opts()
     if extra:
         opts.update(extra)
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=False)
-    return info or {}
+    if "http_headers" in opts:
+        safe = ytdlp_safe_headers(url, opts.get("http_headers"))
+        if safe:
+            opts["http_headers"] = safe
+        else:
+            opts.pop("http_headers", None)
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+        return info or {}
+    except Exception as exc:
+        if "requested format is not available" in str(exc).lower() and (
+            opts.get("http_headers") or opts.get("cookiefile") or opts.get("cookiesfrombrowser")
+        ):
+            retry_opts = dict(opts)
+            retry_opts.pop("http_headers", None)
+            retry_opts.pop("cookiefile", None)
+            retry_opts.pop("cookiesfrombrowser", None)
+            with yt_dlp.YoutubeDL(retry_opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+            return info or {}
+        raise
 
 
 INFO_CACHE: dict[str, tuple[float, dict]] = {}
@@ -523,13 +564,14 @@ INFO_TTL = 600
 
 def cached_info(url: str, headers: dict | None = None) -> dict:
     now = time.time()
-    cache_key = url if not headers else f"{url}|{headers.get('Referer', '')}"
+    safe_headers = ytdlp_safe_headers(url, headers)
+    cache_key = url if not safe_headers else f"{url}|{safe_headers.get('Referer', '')}"
     hit = INFO_CACHE.get(cache_key)
     if hit and now - hit[0] < INFO_TTL:
         return hit[1]
     extra: dict = {"extract_flat": "in_playlist", "noplaylist": True}
-    if headers:
-        extra["http_headers"] = headers
+    if safe_headers:
+        extra["http_headers"] = safe_headers
     info = extract(url, extra)
     INFO_CACHE[cache_key] = (now, info)
     if len(INFO_CACHE) > 80:
@@ -659,7 +701,7 @@ def resolve_stream(url: str, mode: str, quality: str) -> dict:
 
     opts = base_opts()
     opts.update({"noplaylist": True, "extract_flat": False})
-    saved_headers = get_url_headers(url)
+    saved_headers = ytdlp_safe_headers(url, get_url_headers(url))
     if saved_headers:
         opts["http_headers"] = saved_headers
     if mode == "audio":
@@ -826,7 +868,7 @@ def build_preview(key: str, url: str, quality: str) -> None:
         if not FFMPEG:
             raise RuntimeError("FFmpeg bulunamadı; video önizlemesi oluşturulamıyor.")
         update(status="preparing", percent=3.0, error=None)
-        saved_headers = get_url_headers(url)
+        saved_headers = ytdlp_safe_headers(url, get_url_headers(url))
         ydl_opts = base_opts()
         if saved_headers:
             ydl_opts["http_headers"] = saved_headers
@@ -1183,7 +1225,7 @@ def build_ydl_opts(job: dict) -> dict:
         str(job.get("cookies") or ""),
         str(job.get("origin") or ""),
     )
-    headers = get_url_headers(job["url"], explicit_headers)
+    headers = ytdlp_safe_headers(job["url"], get_url_headers(job["url"], explicit_headers))
 
     raw_title = str(job.get("title") or "").strip()
     is_stream = bool(re.search(r"(\.m3u8|\.mpd)(\?|#|$)", job["url"], re.I))

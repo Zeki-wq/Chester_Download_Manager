@@ -230,6 +230,11 @@ class ChesterTestSuite(unittest.TestCase):
         self.assertIn("scripting", manifest["permissions"])
         self.assertIn("webNavigation", manifest["permissions"])
 
+    def test_youtube_strips_raw_cookie_header(self):
+        hdrs = {"Cookie": "SID=abc; SAPISID=xyz", "Referer": "https://www.youtube.com/watch?v=5IY-HfhjBYo"}
+        self.assertEqual(app_mod.ytdlp_safe_headers("https://www.youtube.com/watch?v=5IY-HfhjBYo", hdrs), {})
+        self.assertEqual(app_mod.ytdlp_safe_headers("https://example.com/video.m3u8", hdrs), hdrs)
+
     def test_protocol_parser(self):
         orig = list(sys.argv)
         try:

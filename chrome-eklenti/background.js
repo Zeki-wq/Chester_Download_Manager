@@ -87,7 +87,10 @@ function pruneRequestMeta() {
   }
 }
 
+const YOUTUBE_PAGE_RE = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\b/i;
+
 async function getCookieHeader(url) {
+  if (YOUTUBE_PAGE_RE.test(String(url || ""))) return "";
   try {
     const cookies = await chrome.cookies.getAll({ url });
     if (!cookies || !cookies.length) return "";

@@ -34,6 +34,9 @@ async function currentTab() {
 }
 
 async function getCookieHeader(url) {
+  if (/^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\b/i.test(String(url || ""))) {
+    return "";
+  }
   try {
     const cookies = await chrome.cookies.getAll({ url });
     if (!cookies || !cookies.length) return "";
