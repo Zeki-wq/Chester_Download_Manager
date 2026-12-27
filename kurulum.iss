@@ -2,9 +2,9 @@
 ; Derlemek için: ISCC.exe kurulum.iss  (veya derle.bat)
 
 #define MyAppName "Chester Download Manager"
-#define MyAppVersion "1.6.0"
+#define MyAppVersion "1.7.0"
 #define MyAppPublisher "Zeki"
-#define MyAppURL "https://github.com/Zeki-wq/t-m-platformlardan-indirme-yapan-uygulama"
+#define MyAppURL "https://github.com/Zeki-wq/Chester_Download_Manager"
 #define MyAppExeName "ChesterDownloadManager.exe"
 
 [Setup]
@@ -16,7 +16,7 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-VersionInfoVersion=1.6.0.0
+VersionInfoVersion=1.7.0.0
 VersionInfoDescription={#MyAppName} Kurulum
 VersionInfoProductName={#MyAppName}
 VersionInfoCompany={#MyAppPublisher}
@@ -47,7 +47,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
-Name: "autostart"; Description: "Windows başladığında arka planda (sistem tepsisinde) başlat"; GroupDescription: "Başlangıç:"
+Name: "autostart"; Description: "Windows başladığında arka planda (sistem tepsisinde) başlat"; GroupDescription: "Başlangıç:"; Flags: checkedonce
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
@@ -58,6 +58,9 @@ Source: "dist\ChesterDownloadManager\_internal\*"; DestDir: "{app}\_internal"; F
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ChesterDownloadManager"; ValueData: """{app}\{#MyAppExeName}"" --tray"; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKCU; Subkey: "Software\Classes\chester"; ValueType: string; ValueName: ""; ValueData: "URL:Chester Download Manager"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\chester"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\chester\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" --open ""%1"""
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"

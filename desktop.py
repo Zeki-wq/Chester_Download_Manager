@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.parse
 import urllib.request
 import webbrowser
 from pathlib import Path
@@ -28,12 +29,24 @@ def resource_root() -> Path:
     return Path(__file__).resolve().parent
 
 
-def log_path() -> Path:
+def data_dir() -> Path:
     if getattr(sys, "frozen", False):
-        base = Path(sys.executable).resolve().parent
-    else:
-        base = Path(__file__).resolve().parent
-    return base / "crow-hata.log"
+        appdata = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+        target = appdata / "ChesterDownloadManager"
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            return target
+        except Exception:
+            pass
+    return Path(__file__).resolve().parent
+
+
+def log_path() -> Path:
+    return data_dir() / "crow-hata.log"
+
+
+def port_file_path() -> Path:
+    return data_dir() / "port.txt"
 
 
 def log_exception() -> None:
@@ -55,26 +68,96 @@ def show_error(message: str) -> None:
         print(message)
 
 
+def register_protocol_handler() -> None:
+    """Windows'ta chester:// protokolünü HKCU altına kaydeder (yönetici gerekmez)."""
+    if sys.platform != "win32" or TEST_MODE:
+        return
+    try:
+        import winreg
+
+        if getattr(sys, "frozen", False):
+            cmd = f'"{Path(sys.executable).resolve()}" --open "%1"'
+        else:
+            pythonw = Path(sys.executable).with_name("pythonw.exe")
+            runner = pythonw if pythonw.is_file() else Path(sys.executable).resolve()
+            cmd = f'"{runner}" "{Path(__file__).resolve()}" --open "%1"'
+
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\chester") as key:
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, "URL:Chester Download Manager")
+            winreg.SetValueEx(key, "URL Protocol", 0, winreg.REG_SZ, "")
+        with winreg.CreateKey(
+            winreg.HKEY_CURRENT_USER, r"Software\Classes\chester\shell\open\command"
+        ) as key:
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, cmd)
+    except Exception:
+        pass
+
+
+def parse_protocol_arg() -> dict | None:
+    """Komut satırında chester://... argümanı varsa ayrıştırır."""
+    for arg in sys.argv[1:]:
+        if arg.lower().startswith("chester://"):
+            parsed = urllib.parse.urlparse(arg)
+            qs = urllib.parse.parse_qs(parsed.query)
+            target_url = (qs.get("url") or [""])[0].strip()
+            referer = (qs.get("referer") or [""])[0].strip()
+            title = (qs.get("title") or [""])[0].strip()
+            source = (qs.get("source") or ["protocol"])[0].strip()
+            return {
+                "host": (parsed.netloc or "").lower(),
+                "url": target_url,
+                "referer": referer,
+                "title": title,
+                "source": source,
+                "open_modal": True,
+            }
+    return None
+
+
 def serve(app, port: int) -> None:
     app.run(host="127.0.0.1", port=port, debug=False, threaded=True, use_reloader=False)
 
 
-def try_focus_existing(port: int) -> bool:
-    """Zaten canlı penceresi olan bir Chester örneği varsa öne getirir ve True döndürür."""
+def _known_ports(default_port: int) -> list[int]:
+    ports = [default_port]
     try:
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{port}/api/focus",
-            data=b"{}",
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=0.8) as resp:
-            if resp.status != 200:
-                return False
-            body = json.loads(resp.read().decode("utf-8", errors="replace") or "{}")
-            return bool(body.get("has_window"))
+        saved = int(port_file_path().read_text(encoding="utf-8").strip())
+        if 1024 <= saved <= 65535 and saved not in ports:
+            ports.append(saved)
     except Exception:
-        return False
+        pass
+    return ports
+
+
+def try_focus_existing(default_port: int, protocol_payload: dict | None = None) -> bool:
+    """Zaten canlı bir Chester örneği varsa öne getirir (varsa linki iletir) ve True döndürür."""
+    for port in _known_ports(default_port):
+        try:
+            if protocol_payload and protocol_payload.get("url"):
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/incoming",
+                    data=json.dumps(protocol_payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=1.0) as resp:
+                    if resp.status == 200:
+                        return True
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/focus",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=0.9) as resp:
+                if resp.status != 200:
+                    continue
+                body = json.loads(resp.read().decode("utf-8", errors="replace") or "{}")
+                if body.get("has_window"):
+                    return True
+        except Exception:
+            continue
+    return False
 
 
 def wait_for_server(url: str, timeout: float = 25.0) -> bool:
@@ -99,10 +182,52 @@ def keep_alive(url: str) -> None:
         pass
 
 
+def _win32_force_foreground(hwnd: int) -> None:
+    """Windows odak kilidini (Chrome vb. öndeyken) güvenle aşarak pencereyi öne getirir."""
+    if sys.platform != "win32" or not hwnd:
+        return
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        SW_RESTORE = 9
+        SW_SHOW = 5
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, SW_RESTORE)
+        else:
+            user32.ShowWindow(hwnd, SW_SHOW)
+
+        fg_hwnd = user32.GetForegroundWindow()
+        cur_tid = kernel32.GetCurrentThreadId()
+        fg_tid = user32.GetWindowThreadProcessId(fg_hwnd, None) if fg_hwnd else 0
+
+        attached = False
+        if fg_tid and fg_tid != cur_tid:
+            attached = bool(user32.AttachThreadInput(fg_tid, cur_tid, True))
+        try:
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+            user32.SetFocus(hwnd)
+        finally:
+            if attached:
+                user32.AttachThreadInput(fg_tid, cur_tid, False)
+    except Exception:
+        pass
+
+
 def main() -> None:
     default_port = int(os.environ.get("PORT", "8765"))
-    if not TEST_MODE and not START_IN_TRAY and try_focus_existing(default_port):
+    protocol_payload = parse_protocol_arg()
+    start_hidden = START_IN_TRAY and not protocol_payload
+
+    if not TEST_MODE and not start_hidden and try_focus_existing(default_port, protocol_payload):
         return
+    if not TEST_MODE and start_hidden and try_focus_existing(default_port):
+        # Zaten arka planda çalışıyorsa ikinci örnek açma
+        return
+
+    register_protocol_handler()
 
     try:
         import app as app_module
@@ -117,11 +242,29 @@ def main() -> None:
 
     port = pick_port(default_port)
     url = f"http://127.0.0.1:{port}"
+    try:
+        port_file_path().write_text(str(port), encoding="utf-8")
+    except Exception:
+        pass
+
     threading.Thread(target=serve, args=(app, port), daemon=True, name="sunucu").start()
 
     if not wait_for_server(url):
         show_error("Sunucu başlatılamadı. Ayrıntı için crow-hata.log dosyasına bak.")
         return
+
+    # Protokolle link geldiyse sunucu hazır olunca ilet
+    if protocol_payload and protocol_payload.get("url"):
+        try:
+            req = urllib.request.Request(
+                f"{url}/api/incoming",
+                data=json.dumps(protocol_payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            urllib.request.urlopen(req, timeout=2.0).close()
+        except Exception:
+            pass
 
     try:
         import webview
@@ -137,6 +280,7 @@ def main() -> None:
         "form": None,
         "action_type": None,
         "window_state_normal": None,
+        "window_state_minimized": None,
     }
 
     try:
@@ -147,7 +291,7 @@ def main() -> None:
             height=830,
             min_size=(420, 600),
             background_color="#0a0c10",
-            hidden=TEST_MODE or START_IN_TRAY,
+            hidden=TEST_MODE or start_hidden,
         )
 
         def invoke_ui(fn) -> bool:
@@ -172,12 +316,20 @@ def main() -> None:
                 if form is None or form.IsDisposed:
                     return
                 form.ShowInTaskbar = True
+                try:
+                    form.Opacity = 1.0
+                except Exception:
+                    pass
                 form.Show()
                 if state["window_state_normal"] is not None:
                     form.WindowState = state["window_state_normal"]
+                try:
+                    hwnd = int(form.Handle.ToInt64())
+                except Exception:
+                    hwnd = 0
+                _win32_force_foreground(hwnd)
                 form.BringToFront()
                 form.Activate()
-                # Başka uygulama odaktayken pencereyi güvenle öne çıkar.
                 prev_top = form.TopMost
                 form.TopMost = True
                 form.TopMost = prev_top
@@ -194,6 +346,7 @@ def main() -> None:
                 form = state["form"]
                 if form is None or form.IsDisposed:
                     return
+                form.ShowInTaskbar = False
                 form.Hide()
 
             invoke_ui(_do_hide)
@@ -218,22 +371,36 @@ def main() -> None:
                     pass
 
         def exit_app() -> None:
+            if state["quitting"]:
+                return
             state["quitting"] = True
             app_module.WINDOW_ALIVE = False
 
-            def _do_close() -> None:
-                dispose_tray()
-                form = state["form"]
-                if form is not None and not form.IsDisposed:
-                    form.Close()
+            def _shutdown_worker() -> None:
+                try:
+                    app_module.shutdown_cleanly(wait_seconds=1.2)
+                except Exception:
+                    pass
 
-            invoke_ui(_do_close)
+                def _do_close() -> None:
+                    dispose_tray()
+                    form = state["form"]
+                    if form is not None and not form.IsDisposed:
+                        form.Close()
 
-            def _force_exit() -> None:
-                dispose_tray()
-                os._exit(0)
+                invoke_ui(_do_close)
 
-            threading.Timer(0.6, _force_exit).start()
+                def _force_exit() -> None:
+                    dispose_tray()
+                    try:
+                        port_file_path().unlink(missing_ok=True)
+                    except Exception:
+                        pass
+                    os._exit(0)
+
+                threading.Timer(0.6, _force_exit).start()
+
+            threading.Thread(target=_shutdown_worker, daemon=True, name="crow-shutdown").start()
 
         def pick_folder(initial: str) -> str:
             folder_mode = getattr(
@@ -249,7 +416,7 @@ def main() -> None:
             return ""
 
         def attach_winforms_tray() -> None:
-            """Chester'in kendi WinForms STA arayüz thread'inde tepsi ikonu ve kapanış kancasını kurar."""
+            """Chester'in WinForms STA arayüz thread'inde tepsi ikonu ve kapanış kancasını kurar."""
             if sys.platform != "win32":
                 return
             try:
@@ -263,9 +430,9 @@ def main() -> None:
                     NotifyIcon,
                 )
 
-                # BrowserForm oluşana kadar kısa bekleme
+                # Yavaş Windows başlangıcında BrowserForm oluşumu 10+ saniye sürebilir.
                 form = None
-                for _ in range(40):
+                for _ in range(300):
                     form = wf.BrowserView.instances.get(window.uid)
                     if form is not None and form.IsHandleCreated:
                         break
@@ -276,6 +443,7 @@ def main() -> None:
                 state["form"] = form
                 state["action_type"] = Action
                 state["window_state_normal"] = FormWindowState.Normal
+                state["window_state_minimized"] = FormWindowState.Minimized
 
                 def _setup_on_ui() -> None:
                     try:
@@ -316,7 +484,8 @@ def main() -> None:
                             state["notify"] = notify
                             state["tray_ready"] = True
 
-                            if START_IN_TRAY:
+                            if start_hidden:
+                                form.ShowInTaskbar = False
                                 form.Hide()
                     except Exception:
                         log_exception()

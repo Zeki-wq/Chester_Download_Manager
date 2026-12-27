@@ -18,6 +18,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
+if exist "static\*.bak" del /q "static\*.bak" >nul 2>nul
 echo.
 echo ChesterDownloadManager.exe derleniyor... (birkac dakika surebilir)
 pyinstaller --noconfirm --clean --windowed --name ChesterDownloadManager ^
@@ -53,7 +54,7 @@ if exist "%ISCC%" (
     if errorlevel 1 (
         echo Kurulum dosyasi olusturulamadi.
     ) else (
-        echo Kurulum hazir: kurulum\ChesterDownloadManager-Setup-1.6.0.exe
+        echo Kurulum hazir: kurulum\ChesterDownloadManager-Setup-1.7.0.exe
     )
 ) else (
     echo.

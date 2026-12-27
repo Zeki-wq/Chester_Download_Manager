@@ -1,11 +1,24 @@
 const DEFAULT_APP = "http://127.0.0.1:8765";
 const MENU_ID = "crow-send";
 const MEDIA_RE = /(\.m3u8|\.mpd|\.mp4|\.webm|\.mkv|\.mov|\.m4v)(\?|#|$)|[?&]mime=video(%2F|\/)/i;
-const SKIP_RE = /(\.ts(\?|#|$)|\.m4s(\?|#|$)|init\.mp4|(?:^|[/_-])(seg|chunk|frag)[_-]?\d+)/i;
+const SKIP_RE = /(\.ts(\?|#|$)|\.m4s(\?|#|$)|init\.mp4|(?:^|[/_-])(seg|chunk|frag)[_-]?\d+|googlevideo\.com\/videoplayback|ytimg\.com|doubleclick\.net|googlesyndication\.com|googleadservices\.com|\/pagead\/)/i;
 const MEDIA_CT_RE = /(mpegurl|dash\+xml|^video\/(mp4|webm|x-matroska|quicktime)|^audio\/(mpeg|mp4|aac|ogg|flac))/i;
+const KNOWN_VIDEO_PAGE_RE = /^https?:\/\/(?:www\.|m\.|music\.|open\.|clips\.)?(?:youtube\.com\/(?:watch|shorts\/|live\/|playlist)|youtu\.be\/|instagram\.com\/(?:reel|reels|p|tv|stories)\/|tiktok\.com\/|x\.com\/.+\/status\/|twitter\.com\/.+\/status\/|vimeo\.com\/\d+|dailymotion\.com\/video\/|dai\.ly\/|facebook\.com\/(?:watch|reel|share\/v|.*\/videos\/)|fb\.watch\/|soundcloud\.com\/.+\/.+|twitch\.tv\/|kick\.com\/|rumble\.com\/|reddit\.com\/r\/.+\/comments\/|pinterest\.com\/pin\/|bilibili\.com\/video\/|streamable\.com\/)/i;
 
 const tabMedia = new Map();
+const tabLocks = new Map();
 const requestMeta = new Map();
+const interceptedIds = new Set();
+
+function runTabSerialized(tabId, fn) {
+  const prev = tabLocks.get(tabId) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  tabLocks.set(tabId, next);
+  next.finally(() => {
+    if (tabLocks.get(tabId) === next) tabLocks.delete(tabId);
+  });
+  return next;
+}
 
 function saveTabMediaSession(tabId) {
   if (!chrome.storage || !chrome.storage.session) return;
@@ -83,52 +96,61 @@ async function getCookieHeader(url) {
   }
 }
 
-async function recordMedia(tabId, url, tag, meta = {}) {
+function recordMedia(tabId, url, tag, meta = {}) {
   if (tabId < 0 || !url) return;
   if (!/^https?:\/\//i.test(url)) return;
   if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(url)) return;
   if (SKIP_RE.test(url)) return;
 
-  const list = await getTabMediaList(tabId);
-  const existing = list.find((item) => item.url === url);
-  if (existing) {
-    if (!existing.referer && meta.referer) existing.referer = meta.referer;
-    if (!existing.origin && meta.origin) existing.origin = meta.origin;
-    if (!existing.userAgent && meta.userAgent) existing.userAgent = meta.userAgent;
-    if (!existing.cookie && meta.cookie) existing.cookie = meta.cookie;
+  runTabSerialized(tabId, async () => {
+    const list = await getTabMediaList(tabId);
+    const existing = list.find((item) => item.url === url);
+    if (existing) {
+      if (!existing.referer && meta.referer) existing.referer = meta.referer;
+      if (!existing.origin && meta.origin) existing.origin = meta.origin;
+      if (!existing.userAgent && meta.userAgent) existing.userAgent = meta.userAgent;
+      if (!existing.cookie && meta.cookie) existing.cookie = meta.cookie;
+      saveTabMediaSession(tabId);
+      return;
+    }
+
+    let tabTitle = "";
+    let tabUrl = "";
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      tabTitle = (tab && tab.title) ? tab.title.trim() : "";
+      tabUrl = (tab && tab.url) ? tab.url : "";
+    } catch { /* sekme kapanmış olabilir */ }
+
+    const entry = {
+      url,
+      tag,
+      referer: meta.referer || meta.origin || tabUrl || "",
+      origin: meta.origin || "",
+      userAgent: meta.userAgent || "",
+      cookie: meta.cookie || "",
+      title: tabTitle,
+      ts: Date.now(),
+    };
+
+    if (tag === "HLS" || tag === "DASH") {
+      list.unshift(entry);
+    } else {
+      list.push(entry);
+    }
+    if (list.length > 20) list.length = 20;
+    tabMedia.set(tabId, list);
     saveTabMediaSession(tabId);
-    return;
-  }
+    updateBadge(tabId);
+  });
+}
 
-  let tabTitle = "";
-  let tabUrl = "";
-  try {
-    const tab = await chrome.tabs.get(tabId);
-    tabTitle = (tab && tab.title) ? tab.title.trim() : "";
-    tabUrl = (tab && tab.url) ? tab.url : "";
-  } catch { /* sekme kapanmış olabilir */ }
-
-  const entry = {
-    url,
-    tag,
-    referer: meta.referer || meta.origin || tabUrl || "",
-    origin: meta.origin || "",
-    userAgent: meta.userAgent || "",
-    cookie: meta.cookie || "",
-    title: tabTitle,
-    ts: Date.now(),
-  };
-
-  // HLS / DASH master listelerini üstte tut
-  if (tag === "HLS" || tag === "DASH") {
-    list.unshift(entry);
-  } else {
-    list.push(entry);
-  }
-  if (list.length > 20) list.length = 20;
-  tabMedia.set(tabId, list);
-  saveTabMediaSession(tabId);
-  updateBadge(tabId);
+function buildProtocolUrl(url, referer = "", title = "") {
+  const params = new URLSearchParams();
+  if (url) params.set("url", url);
+  if (referer) params.set("referer", referer);
+  if (title) params.set("title", title.slice(0, 140));
+  return `chester://download?${params.toString()}`;
 }
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -151,6 +173,8 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     referer: info.pageUrl || (tab && tab.url) || "",
     cookies,
     title: (tab && tab.title) || "",
+    source: "context_menu",
+    open_modal: KNOWN_VIDEO_PAGE_RE.test(url),
   });
 });
 
@@ -210,10 +234,18 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  if (changeInfo.status === "loading" && changeInfo.url) {
+  if (changeInfo.url) {
     clearTabMedia(tabId);
   }
 });
+
+if (chrome.webNavigation && chrome.webNavigation.onHistoryStateUpdated) {
+  chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
+    if (details && details.frameId === 0 && details.tabId >= 0) {
+      clearTabMedia(details.tabId);
+    }
+  });
+}
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return false;
@@ -223,35 +255,86 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.type === "downloadActiveMedia") {
     const tabId = sender && sender.tab ? sender.tab.id : -1;
+    const tabUrl = (sender && sender.tab && sender.tab.url) || "";
+    const tabTitle = (sender && sender.tab && sender.tab.title) || "";
+
     (async () => {
-      const list = tabId >= 0 ? (await getTabMediaList(tabId)) : [];
-      if (list.length > 0) {
-        const best = list[0];
-        const cookies = best.cookie || (await getCookieHeader(best.url));
-        const ok = await sendToApp({
-          url: best.url,
-          referer: best.referer || (sender.tab && sender.tab.url) || "",
-          origin: best.origin || "",
-          user_agent: best.userAgent || "",
+      let target = null;
+
+      // 1) YouTube, Instagram, TikTok, X, Twitch vb. bilinen video sayfalarında
+      //    sessiz googlevideo/CDN parçası yerine doğrudan sayfa adresini gönder (yt-dlp tam kalite indirir).
+      if (tabUrl && KNOWN_VIDEO_PAGE_RE.test(tabUrl)) {
+        const cookies = await getCookieHeader(tabUrl);
+        target = {
+          url: tabUrl,
+          referer: tabUrl,
           cookies,
-          title: best.title || (sender.tab && sender.tab.title) || "",
-        });
-        sendResponse({ ok });
+          title: tabTitle,
+          source: "overlay",
+          open_modal: true,
+        };
+      }
+
+      // 2) Tıklanan <video> etiketinin kendi geçerli http(s) src'si varsa (blob/googlevideo değilse) onu tercih et.
+      if (!target && msg.srcUrl && /^https?:\/\//i.test(msg.srcUrl) && !SKIP_RE.test(msg.srcUrl)) {
+        const list = tabId >= 0 ? (await getTabMediaList(tabId)) : [];
+        const matched = list.find((item) => item.url === msg.srcUrl);
+        const cookies = (matched && matched.cookie) || (await getCookieHeader(msg.srcUrl));
+        target = {
+          url: msg.srcUrl,
+          referer: (matched && matched.referer) || tabUrl,
+          origin: (matched && matched.origin) || "",
+          user_agent: (matched && matched.userAgent) || "",
+          cookies,
+          title: (matched && matched.title) || tabTitle,
+          source: "overlay",
+          open_modal: true,
+        };
+      }
+
+      // 3) Sekmede yakalanan en iyi HLS/DASH/MP4 akışını kullan.
+      if (!target) {
+        const list = tabId >= 0 ? (await getTabMediaList(tabId)) : [];
+        if (list.length > 0) {
+          const best = list[0];
+          const cookies = best.cookie || (await getCookieHeader(best.url));
+          target = {
+            url: best.url,
+            referer: best.referer || tabUrl,
+            origin: best.origin || "",
+            user_agent: best.userAgent || "",
+            cookies,
+            title: best.title || tabTitle,
+            source: "overlay",
+            open_modal: true,
+          };
+        }
+      }
+
+      // 4) Son çare: sayfa adresi
+      if (!target && tabUrl && /^https?:\/\//i.test(tabUrl)) {
+        const cookies = await getCookieHeader(tabUrl);
+        target = {
+          url: tabUrl,
+          referer: tabUrl,
+          cookies,
+          title: tabTitle,
+          source: "overlay",
+          open_modal: true,
+        };
+      }
+
+      if (!target) {
+        sendResponse({ ok: false, offline: false });
         return;
       }
-      const fallbackUrl = msg.srcUrl || (sender.tab && sender.tab.url) || "";
-      if (fallbackUrl) {
-        const cookies = await getCookieHeader(fallbackUrl);
-        const ok = await sendToApp({
-          url: fallbackUrl,
-          referer: (sender.tab && sender.tab.url) || "",
-          cookies,
-          title: (sender.tab && sender.tab.title) || "",
-        });
-        sendResponse({ ok });
-        return;
-      }
-      sendResponse({ ok: false });
+
+      const ok = await sendToApp(target);
+      sendResponse({
+        ok,
+        offline: !ok,
+        launchUrl: !ok ? buildProtocolUrl(target.url, target.referer, target.title) : "",
+      });
     })();
     return true;
   }
@@ -262,16 +345,32 @@ async function getSettings() {
   const stored = await chrome.storage.sync.get({
     appUrl: DEFAULT_APP,
     autoIntercept: true,
+    excludedDomains: "",
   });
+  const excluded = String(stored.excludedDomains || "")
+    .split(/[\r\n,]+/)
+    .map((s) => s.trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0])
+    .filter(Boolean);
   return {
     appUrl: String(stored.appUrl || DEFAULT_APP).replace(/\/+$/, ""),
     autoIntercept: Boolean(stored.autoIntercept),
+    excluded,
   };
 }
 
-async function isAppOnline(base) {
+function isExcludedUrl(url, excluded) {
+  if (!excluded || !excluded.length) return false;
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return excluded.some((domain) => host === domain || host.endsWith("." + domain));
+  } catch {
+    return false;
+  }
+}
+
+async function pingBase(base, timeoutMs = 800) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 1200);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`${base}/api/status`, {
       cache: "no-store",
@@ -285,49 +384,86 @@ async function isAppOnline(base) {
   }
 }
 
+async function resolveActiveBase(configuredBase) {
+  if (await pingBase(configuredBase, 900)) return configuredBase;
+  // Varsayılan port doluysa Chester 8766..8768'e geçmiş olabilir
+  if (configuredBase === DEFAULT_APP) {
+    for (const port of [8766, 8767, 8768]) {
+      const candidate = `http://127.0.0.1:${port}`;
+      if (await pingBase(candidate, 450)) return candidate;
+    }
+  }
+  return null;
+}
+
 async function sendToApp(input) {
   const payload = typeof input === "string" ? { url: input } : (input || {});
   if (!payload.url) return false;
-  const { appUrl: base } = await getSettings();
+  const { appUrl } = await getSettings();
+  const activeBase = await resolveActiveBase(appUrl);
+  if (!activeBase) return false;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
   try {
-    const res = await fetch(`${base}/api/incoming`, {
+    const res = await fetch(`${activeBase}/api/incoming`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      signal: controller.signal,
     });
-    if (res.ok) return true;
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => ({ ok: true }));
+    return Boolean(data && data.ok !== false);
   } catch {
-    /* sunucu yanıt vermedi */
+    return false;
+  } finally {
+    clearTimeout(timer);
   }
-  return false;
+}
+
+function basenameOnly(path) {
+  return String(path || "").replace(/\\/g, "/").split("/").pop() || "";
 }
 
 chrome.downloads.onCreated.addListener(async (item) => {
   try {
-    const { appUrl: base, autoIntercept } = await getSettings();
+    if (!item || interceptedIds.has(item.id)) return;
+    const { appUrl, autoIntercept, excluded } = await getSettings();
     if (!autoIntercept) return;
 
     const url = item.finalUrl || item.url || "";
     if (!/^https?:\/\//i.test(url)) return;
     if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(url)) return;
+    if (isExcludedUrl(url, excluded)) return;
+    if (String(item.mime || "").toLowerCase().includes("text/html")) return;
+    if (KNOWN_VIDEO_PAGE_RE.test(url)) return;
 
-    const online = await isAppOnline(base);
-    if (!online) return;
+    const activeBase = await resolveActiveBase(appUrl);
+    if (!activeBase) return;
 
-    try {
-      await chrome.downloads.cancel(item.id);
-    } catch { /* zaten iptal olmuş olabilir */ }
-    try {
-      await chrome.downloads.erase({ id: item.id });
-    } catch { /* yoksay */ }
+    interceptedIds.add(item.id);
+    if (interceptedIds.size > 200) interceptedIds.clear();
 
     const cookies = await getCookieHeader(url);
-    await sendToApp({
+    const ok = await sendToApp({
       url,
       referer: item.referrer || "",
       cookies,
-      filename: item.filename || "",
+      filename: basenameOnly(item.filename),
+      source: "browser_download",
+      auto_start: true,
     });
+
+    // Yalnızca Chester indirmeyi başarıyla devraldıysa Chrome indirmesini iptal et (sıfır veri kaybı!)
+    if (!ok) return;
+
+    try {
+      await chrome.downloads.cancel(item.id);
+    } catch { /* zaten bitmiş veya iptal edilmiş olabilir */ }
+    try {
+      await chrome.downloads.erase({ id: item.id });
+    } catch { /* yoksay */ }
   } catch {
     /* tarayıcı indirmeyi normal sürdürsün */
   }

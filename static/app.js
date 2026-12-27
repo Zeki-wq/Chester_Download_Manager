@@ -48,6 +48,10 @@
   let lastAutoName = "";
   let fileProbe = { url: "", info: null, seq: 0 };
   let updateInfo = null;
+  let appFrozen = false;
+  let lastStructureSignature = "";
+  const incomingQueue = [];
+  let incomingBusy = false;
 
   const THEME_KEY = "crow-theme";
   const LANG_KEY = "crow-lang";
@@ -320,7 +324,7 @@
   function isMediaPageUrl(url) {
     const value = String(url || "");
     if (/(\.m3u8|\.mpd)(\?|#|$)/i.test(value)) return true;
-    return /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be|instagram\.com|tiktok\.com|x\.com|twitter\.com|vimeo\.com|dailymotion\.com|facebook\.com|fb\.watch|soundcloud\.com|twitch\.tv|reddit\.com|pinterest\.com|pin\.it)\b/i.test(
+    return /^https?:\/\/(?:www\.|m\.|music\.|open\.|clips\.)?(?:youtube\.com|youtu\.be|instagram\.com|tiktok\.com|x\.com|twitter\.com|vimeo\.com|dailymotion\.com|dai\.ly|facebook\.com|fb\.watch|soundcloud\.com|twitch\.tv|reddit\.com|redd\.it|pinterest\.com|pin\.it|kick\.com|rumble\.com|bilibili\.com|streamable\.com|loom\.com|ok\.ru|vk\.com|bandcamp\.com|mixcloud\.com|odysee\.com|ted\.com)\b/i.test(
       value
     );
   }
@@ -463,7 +467,8 @@
         }
       }
       updateQueueDoneBadge(status.on_queue_done || "none");
-      if (status.frozen) {
+      appFrozen = Boolean(status.frozen);
+      if (appFrozen) {
         const updateButton = $("#updateBtn");
         if (updateButton) updateButton.hidden = true;
       }
@@ -1168,8 +1173,8 @@
       modal.container = "mp4";
       modal.audioFormat = "mp3";
       modal.playlist = !!info.is_playlist;
-      modal.quality = info.is_playlist
-        ? defaultVideoQuality(info.video_qualities || [])
+      modal.quality = modal.tab === "audio"
+        ? defaultAudioQuality(info.audio_bitrates || [])
         : defaultVideoQuality(info.video_qualities || []);
       renderModal();
     } catch (error) {
@@ -1342,7 +1347,7 @@
               <button type="button" class="btn ghost small" id="pickSettingsDir">Gözat…</button>
               <button type="button" class="btn ghost small" id="resetSettingsDir">Varsayılan</button>
             </div>
-            <p class="hint-small">Boş bırakılırsa kendi belgelerindeki <code>indirilenler</code> klasörü kullanılır.</p>
+            <p class="hint-small">Boş bırakılırsa varsayılan klasör kullanılır: <code>${esc(settings.default_download_dir || "")}</code></p>
           </div>
         </section>
 
@@ -1378,13 +1383,18 @@
           </div>
 
           <label class="check">
+            <input type="checkbox" id="autostartChk" ${settings.autostart ? "checked" : ""}>
+            Windows başladığında arka planda (sistem tepsisinde) otomatik başlat
+          </label>
+
+          <label class="check">
             <input type="checkbox" id="autoCategorizeChk" ${settings.auto_categorize ? "checked" : ""}>
             Dosyaları türüne göre alt klasörlere ayır (Video, Müzik, Programlar…)
           </label>
 
           <label class="check">
             <input type="checkbox" id="autoStartFilesChk" ${settings.auto_start_files ? "checked" : ""}>
-            Tarayıcı eklentisinden gelen indirmeleri sormadan başlat
+            Tarayıcı eklentisinden gelen dosya indirmelerini IDM gibi sormadan hemen başlat
           </label>
 
           <label class="check">
@@ -1432,7 +1442,10 @@
                 <strong>Uygulama güncellemesi</strong>
                 <p class="hint-small">Mevcut sürüm: ${esc(versionLabel(settings.version))}</p>
               </div>
-              <button type="button" class="btn ghost small" id="checkAppUpdate">Kontrol et</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                ${appFrozen ? "" : '<button type="button" class="btn ghost small" id="updateBtn">yt-dlp\'yi güncelle</button>'}
+                <button type="button" class="btn ghost small" id="checkAppUpdate">Kontrol et</button>
+              </div>
             </div>
             <p class="hint-small" id="settingsUpdateResult">Yeni sürüm olup olmadığını kontrol et.</p>
           </div>
@@ -1450,7 +1463,8 @@
     const file = $("#setCookiesFile") ? $("#setCookiesFile").value.trim() : "";
     const autoClear = $("#autoClearChk") ? $("#autoClearChk").checked : false;
     const autoCategorize = $("#autoCategorizeChk") ? $("#autoCategorizeChk").checked : false;
-    const autoStartFiles = $("#autoStartFilesChk") ? $("#autoStartFilesChk").checked : false;
+    const autoStartFiles = $("#autoStartFilesChk") ? $("#autoStartFilesChk").checked : true;
+    const autostart = $("#autostartChk") ? $("#autostartChk").checked : undefined;
     const maxConcurrent = $("#setMaxConcurrent") ? Number($("#setMaxConcurrent").value) || 2 : 2;
     const speedLimitKbps = $("#setSpeedLimit") ? Math.max(0, Number($("#setSpeedLimit").value) || 0) : 0;
     const onQueueDone = $("#setOnQueueDone") ? $("#setOnQueueDone").value : "none";
@@ -1458,20 +1472,22 @@
     const language = $("#setLanguage") ? $("#setLanguage").value : currentLang;
     const result = $("#settingsResult");
     try {
+      const body = {
+        cookies_from_browser: browser,
+        cookies_file: file,
+        auto_clear_done: autoClear,
+        auto_categorize: autoCategorize,
+        auto_start_files: autoStartFiles,
+        max_concurrent: maxConcurrent,
+        speed_limit_kbps: speedLimitKbps,
+        on_queue_done: onQueueDone,
+        download_dir: downloadDir,
+        language,
+      };
+      if (autostart !== undefined) body.autostart = autostart;
       await api("/api/settings", {
         method: "POST",
-        body: JSON.stringify({
-          cookies_from_browser: browser,
-          cookies_file: file,
-          auto_clear_done: autoClear,
-          auto_categorize: autoCategorize,
-          auto_start_files: autoStartFiles,
-          max_concurrent: maxConcurrent,
-          speed_limit_kbps: speedLimitKbps,
-          on_queue_done: onQueueDone,
-          download_dir: downloadDir,
-          language,
-        }),
+        body: JSON.stringify(body),
       });
       applyLanguage(language, true);
       updateQueueDoneBadge(onQueueDone);
@@ -1495,13 +1511,17 @@
 
   async function testCookies() {
     const result = $("#settingsResult");
+    const browser = $("#setBrowser") ? $("#setBrowser").value : "";
+    const file = $("#setCookiesFile") ? $("#setCookiesFile").value.trim() : "";
     if (result) {
       result.textContent = "Test ediliyor…";
       result.className = "hint-small";
     }
-    if (!(await saveSettings(false))) return;
     try {
-      const data = await api("/api/test-cookies", { method: "POST" });
+      const data = await api("/api/test-cookies", {
+        method: "POST",
+        body: JSON.stringify({ cookies_from_browser: browser, cookies_file: file }),
+      });
       if (result) {
         result.textContent = `Çerezler okundu: ${data.count} adet` +
           (data.instagram ? ` (Instagram: ${data.instagram})` : ". Instagram çerezi bulunamadı.");
@@ -1849,6 +1869,13 @@
     if (!force && signature === lastJobsSignature) return;
     lastJobsSignature = signature;
 
+    const structureSig = JSON.stringify([
+      currentCategory,
+      jobsSort,
+      query,
+      filtered.map((job) => [job.id, job.status, job.error, job.filename, job.title, job.category, job.connections, Boolean(job.segments_pct && job.segments_pct.length > 1)]),
+    ]);
+
     const emptyEl = $("#jobsEmpty");
     if (emptyEl) {
       emptyEl.hidden = filtered.length > 0;
@@ -1866,6 +1893,53 @@
         if (emptyActions) emptyActions.hidden = false;
       }
     }
+
+    // Yalnızca ilerleme/hız/yüzde değiştiyse DOM'u yıkmadan yerinde güncelle (açık menüler kapanmasın!)
+    if (!force && structureSig === lastStructureSignature && filtered.length > 0) {
+      let patchedAll = true;
+      for (const job of filtered) {
+        const card = jobsEl.querySelector(`article.job[data-job-id="${CSS.escape(job.id)}"]`);
+        if (!card) { patchedAll = false; break; }
+        const percent = Math.max(0, Math.min(100, Number(job.percent) || 0));
+        const bar = card.querySelector(".progress > i");
+        if (bar) bar.style.width = `${percent}%`;
+        const metaEl = card.querySelector(".job-meta");
+        if (metaEl) {
+          const meta = [`<span>${esc(jobModeLabel(job))}</span>`];
+          if (job.status === "downloading" && job.speed) meta.push(`<span class="speed">${fmtSpeed(job.speed)}</span>`);
+          if (job.status === "downloading" && job.eta) meta.push(`<span>${fmtEta(job.eta)} kaldı</span>`);
+          if (job.size) meta.push(`<span>${fmtBytes(job.size)}</span>`);
+          if (job.index && job.count) meta.push(`<span>${job.index}/${job.count}</span>`);
+          meta.push(`<span class="pct">%${Math.round(percent)}</span>`);
+          if (job.status === "done" && job.filename) {
+            meta.push(`<span class="job-file" title="${esc(job.filename)}">${esc(job.filename)}</span>`);
+          }
+          metaEl.innerHTML = meta.join("");
+        }
+        const strip = card.querySelector(".seg-strip");
+        if (strip && Array.isArray(job.segments_pct)) {
+          const fills = strip.querySelectorAll(".seg-cell > i");
+          if (fills.length === job.segments_pct.length) {
+            job.segments_pct.forEach((p, idx) => {
+              fills[idx].style.width = `${Math.max(0, Math.min(100, Number(p) || 0))}%`;
+            });
+          } else {
+            strip.innerHTML = job.segments_pct
+              .map((p) => `<span class="seg-cell"><i style="width:${Math.max(0, Math.min(100, Number(p) || 0))}%"></i></span>`)
+              .join("");
+          }
+        }
+      }
+      if (patchedAll) return;
+    }
+
+    const openMenuJobIds = new Set(
+      $$("details.more[open]", jobsEl)
+        .map((d) => d.closest("article.job")?.dataset.jobId)
+        .filter(Boolean)
+    );
+    lastStructureSignature = structureSig;
+
     jobsEl.innerHTML = filtered.map((job) => {
       const active = ACTIVE_STATES.has(job.status);
       const cat = jobCategory(job);
@@ -1903,7 +1977,6 @@
         const cancelLabel = job.mode === "file" ? "Durdur" : "İptal";
         actions.push(`<button type="button" class="iconbtn danger" data-act="cancel" data-id="${job.id}">${cancelLabel}</button>`);
         more.push(copyBtn);
-        more.push(removeBtn);
       } else if (job.status === "done") {
         if (isPlayableJob(job)) {
           actions.push(`<button type="button" class="iconbtn" data-act="play" data-id="${job.id}">Oynat</button>`);
@@ -1925,7 +1998,7 @@
       }
 
       const moreHtml = more.length
-        ? `<details class="more">
+        ? `<details class="more"${openMenuJobIds.has(job.id) ? " open" : ""}>
              <summary class="iconbtn more-toggle" title="Diğer işlemler" aria-label="Diğer işlemler">
                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
              </summary>
@@ -1934,7 +2007,7 @@
         : "";
 
       return `
-        <article class="job ${statusClass}" role="listitem">
+        <article class="job ${statusClass}" data-job-id="${esc(job.id)}" role="listitem">
           <div class="job-icon ${esc(cat)}" aria-hidden="true">${CATEGORY_ICONS[cat] || CATEGORY_ICONS.other}</div>
           <div class="job-main">
             <div class="job-head">
@@ -1949,6 +2022,27 @@
           <div class="job-actions">${actions.join("")}${moreHtml}</div>
         </article>`;
     }).join("");
+  }
+
+  async function processIncomingQueue() {
+    if (incomingBusy) return;
+    incomingBusy = true;
+    try {
+      while (incomingQueue.length > 0) {
+        const item = incomingQueue.shift();
+        if (!item) continue;
+        if (item.started_job_id) {
+          toast(`Tarayıcı indirmesi başladı: ${item.title || item.url}`, "ok");
+          if (currentView !== "manager") goView("manager", { scroll: false });
+          continue;
+        }
+        if (item.url) {
+          await prefillManagerUrl(item);
+        }
+      }
+    } finally {
+      incomingBusy = false;
+    }
   }
 
   async function refreshJobs() {
@@ -1970,8 +2064,10 @@
       jobs = nextJobs;
       renderJobs();
       if (Array.isArray(data.incoming) && data.incoming.length > 0) {
-        const last = data.incoming[data.incoming.length - 1];
-        if (last && last.url) prefillManagerUrl(last);
+        for (const item of data.incoming) {
+          if (item && (item.url || item.started_job_id)) incomingQueue.push(item);
+        }
+        processIncomingQueue();
       }
     } catch {
       /* sunucu geçici olarak yanıt vermiyor olabilir */
@@ -2089,13 +2185,15 @@
       if (!info || fileProbe.url !== url) {
         info = await probeFile({ silent: true, lock: false });
         if (!info) {
-          throw new Error("Bağlantı kontrol edilemedi. Adresi ve internet bağlantını kontrol et.");
+          toast("Doğrudan dosya alınamadı; video/medya olarak deneniyor…", "warn");
+          openModal(url, "video");
+          return;
         }
       }
 
       if (isHtmlContentType(info.content_type)) {
         toast("Sayfada video aranıyor…", "ok");
-        openPlayer(url);
+        openModal(url, "video");
         return;
       }
 
@@ -2156,18 +2254,32 @@
     if (linkRefererInput && item.referer) linkRefererInput.value = item.referer;
     if (linkNameInput && item.filename) linkNameInput.value = item.filename;
     if (isMediaPageUrl(url)) {
-      openPlayer(url);
+      if (item.open_modal) {
+        openModal(url, "video");
+      } else {
+        openPlayer(url);
+      }
       return;
     }
     if (currentView !== "manager") goView("manager", { scroll: false });
     if (linkUrlInput) linkUrlInput.value = url;
     const info = await probeFile({ silent: true });
-    if (info && isHtmlContentType(info.content_type)) {
-      toast("Sayfada video aranıyor…", "ok");
-      openPlayer(url);
+    if (!info) {
+      if (item.open_modal) {
+        openModal(url, "video");
+      }
       return;
     }
-    if (info && item.auto_start) {
+    if (isHtmlContentType(info.content_type)) {
+      toast("Sayfada video aranıyor…", "ok");
+      if (item.open_modal) {
+        openModal(url, "video");
+      } else {
+        openPlayer(url);
+      }
+      return;
+    }
+    if (item.auto_start) {
       await startFileDownload();
     }
   }
@@ -2478,6 +2590,22 @@
     }
     if (event.target.closest("#checkAppUpdate")) {
       await checkUpdateFromSettings();
+      return;
+    }
+    const ytdlpBtn = event.target.closest("#updateBtn");
+    if (ytdlpBtn) {
+      const original = ytdlpBtn.textContent;
+      ytdlpBtn.disabled = true;
+      ytdlpBtn.textContent = "Güncelleniyor…";
+      try {
+        await api("/api/update", { method: "POST" });
+        toast("Video motoru (yt-dlp) güncellendi. Uygulamayı yeniden başlat.", "ok");
+      } catch (error) {
+        toast(error.message, "err");
+      } finally {
+        ytdlpBtn.disabled = false;
+        ytdlpBtn.textContent = original;
+      }
       return;
     }
     if (event.target.closest("#updateRecheck")) {

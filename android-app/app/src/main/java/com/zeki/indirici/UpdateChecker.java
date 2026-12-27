@@ -21,10 +21,10 @@ import java.util.regex.Pattern;
 public final class UpdateChecker {
 
     public static final String REPO_URL =
-            "https://github.com/Zeki-wq/t-m-platformlardan-indirme-yapan-uygulama";
+            "https://github.com/Zeki-wq/Chester_Download_Manager";
 
     private static final String API_ROOT =
-            "https://api.github.com/repos/Zeki-wq/t-m-platformlardan-indirme-yapan-uygulama";
+            "https://api.github.com/repos/Zeki-wq/Chester_Download_Manager";
     private static final Pattern VERSION_PATTERN =
             Pattern.compile("(\\d+(?:\\.\\d+){1,3})");
     private static final long CACHE_MS = 10 * 60 * 1000L;
@@ -78,7 +78,7 @@ public final class UpdateChecker {
         } catch (Exception ignored) {
             // yoksay
         }
-        return "1.6.0";
+        return "1.7.0";
     }
 
     public static Result check(Context context, boolean force) {
@@ -243,7 +243,7 @@ public final class UpdateChecker {
             connection.setConnectTimeout(7000);
             connection.setReadTimeout(8000);
             connection.setRequestMethod("GET");
-            connection.setRequestProperty("User-Agent", "ChesterDownloadManager-Android/1.6.0");
+            connection.setRequestProperty("User-Agent", "ChesterDownloadManager-Android/1.7.0");
             connection.setRequestProperty("Accept", "application/vnd.github+json");
             int code = connection.getResponseCode();
             InputStream stream = (code >= 200 && code < 300)

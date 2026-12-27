@@ -8,19 +8,27 @@ function normalizeBase(value) {
 }
 
 async function load() {
-  const stored = await chrome.storage.sync.get({ appUrl: DEFAULT_APP });
+  const stored = await chrome.storage.sync.get({
+    appUrl: DEFAULT_APP,
+    autoIntercept: true,
+    excludedDomains: "",
+  });
   $("#appUrl").value = stored.appUrl || DEFAULT_APP;
+  if ($("#autoIntercept")) $("#autoIntercept").checked = Boolean(stored.autoIntercept);
+  if ($("#excludedDomains")) $("#excludedDomains").value = stored.excludedDomains || "";
 }
 
 async function save(showMessage = true) {
   const base = normalizeBase($("#appUrl").value);
+  const autoIntercept = $("#autoIntercept") ? $("#autoIntercept").checked : true;
+  const excludedDomains = $("#excludedDomains") ? $("#excludedDomains").value.trim() : "";
   const status = $("#status");
   if (!base) {
     status.className = "status err";
     status.textContent = "Adres http:// veya https:// ile başlamalı.";
     return "";
   }
-  await chrome.storage.sync.set({ appUrl: base });
+  await chrome.storage.sync.set({ appUrl: base, autoIntercept, excludedDomains });
   $("#appUrl").value = base;
   if (showMessage) {
     status.className = "status ok";

@@ -13,7 +13,7 @@
     </span>
     <div>
       <h1>Chester Download Manager eklentisi</h1>
-      <p class="muted">Sağ tık menüsünün göndereceği uygulama adresini ayarla.</p>
+      <p class="muted">Otomatik indirme yakalama ve masaüstü bağlantı ayarları.</p>
     </div>
   </header>
 
@@ -21,6 +21,14 @@
     <label for="appUrl">Uygulama adresi</label>
     <input id="appUrl" type="text" spellcheck="false" placeholder="http://127.0.0.1:8765">
     <p class="hint">Masaüstü uygulaması varsayılan olarak <code>8765</code> portunu kullanır. Farklı bir portla başlattıysan buraya yaz.</p>
+
+    <label style="display:flex;align-items:center;gap:8px;margin-top:14px;cursor:pointer;">
+      <input id="autoIntercept" type="checkbox" style="width:auto;margin:0;">
+      <span>Tarayıcı indirmelerini IDM gibi otomatik olarak Chester'a aktar</span>
+    </label>
+
+    <label for="excludedDomains" style="display:block;margin-top:14px;">Otomatik yakalanmayacak siteler (her satıra bir alan adı)</label>
+    <textarea id="excludedDomains" rows="3" spellcheck="false" placeholder="bankam.com&#10;edevlet.gov.tr" style="width:100%;margin-top:6px;padding:8px 10px;border-radius:8px;border:1px solid #2b3446;background:#0f1420;color:#eef2ff;font:inherit;"></textarea>
 
     <div class="actions">
       <button id="save" class="primary" type="button">Kaydet</button>
@@ -32,18 +40,17 @@
   <section class="card">
     <h2>Nasıl kullanılır?</h2>
     <ol>
-      <li>Uygulamayı çalıştır.</li>
-      <li>Bir bağlantıya, videoya veya resme sağ tıkla.</li>
-      <li><b>Chester ile indir</b> seçeneğini seç.</li>
-      <li>Açılan yönetici panelinde adı, boyutu ve bağlantı sayısını kontrol edip indirmeyi başlat.</li>
+      <li>Chester Download Manager'ı çalıştır (Windows başlangıcında arka planda otomatik başlayabilir).</li>
+      <li>Chrome'da dosya indirirken Chester indirmeyi otomatik devralır.</li>
+      <li>Video oynatıcıların sağ üstündeki <b>Chester ile indir</b> düğmesine veya sağ tık menüsüne bas.</li>
+      <li>Uygulama kapalıysa eklenti <code>chester://</code> ile uygulamayı otomatik başlatabilir.</li>
     </ol>
   </section>
 
   <footer>
-    <span class="muted">Chester Download Manager</span>
+    <span class="muted">Chester Download Manager · Eklenti v0.6.0</span>
   </footer>
 </main>
 <script src="options.js"></script>
 </body>
 </html>
-

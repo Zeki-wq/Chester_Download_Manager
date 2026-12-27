@@ -136,6 +136,8 @@ public class MainActivity extends AppCompatActivity {
 
         if (index == SECTION_HOME) {
             home.refresh();
+        } else if (index == SECTION_VIDEO) {
+            video.refreshDefaults();
         } else if (index == SECTION_BROWSER) {
             browser.onShown();
         } else if (index == SECTION_DOWNLOADS) {

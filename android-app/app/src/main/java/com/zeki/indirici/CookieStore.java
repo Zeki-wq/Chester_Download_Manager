@@ -29,7 +29,27 @@ public final class CookieStore {
         if (urls == null || urls.length == 0) {
             return 0;
         }
-        StringBuilder builder = new StringBuilder("# Netscape HTTP Cookie File\n");
+        File target = file(context);
+        java.util.LinkedHashMap<String, String> merged = new java.util.LinkedHashMap<>();
+        if (target.isFile()) {
+            try {
+                byte[] existingBytes = new byte[(int) Math.min(target.length(), 512 * 1024)];
+                try (java.io.FileInputStream fis = new java.io.FileInputStream(target)) {
+                    int read = fis.read(existingBytes);
+                    if (read > 0) {
+                        String existingText = new String(existingBytes, 0, read, StandardCharsets.UTF_8);
+                        for (String line : existingText.split("\\r?\\n")) {
+                            if (line.isEmpty() || line.startsWith("#")) continue;
+                            String[] cols = line.split("\\t");
+                            if (cols.length >= 7) {
+                                merged.put(cols[0] + "|" + cols[5], line);
+                            }
+                        }
+                    }
+                }
+            } catch (IOException ignored) {
+            }
+        }
         java.util.Set<String> seenDomains = new java.util.HashSet<>();
         int count = 0;
         for (String url : urls) {
@@ -60,13 +80,9 @@ public final class CookieStore {
                 if (name.isEmpty()) {
                     continue;
                 }
-                builder.append('.').append(domain).append('\t')
-                        .append("TRUE").append('\t')
-                        .append('/').append('\t')
-                        .append("FALSE").append('\t')
-                        .append("0").append('\t')
-                        .append(name).append('\t')
-                        .append(value).append('\n');
+                String domKey = "." + domain;
+                String line = domKey + "\tTRUE\t/\tFALSE\t2147483647\t" + name + "\t" + value;
+                merged.put(domKey + "|" + name, line);
                 count++;
             }
         }
@@ -74,7 +90,11 @@ public final class CookieStore {
             return 0;
         }
 
-        try (FileOutputStream out = new FileOutputStream(file(context), false)) {
+        StringBuilder builder = new StringBuilder("# Netscape HTTP Cookie File\n");
+        for (String line : merged.values()) {
+            builder.append(line).append('\n');
+        }
+        try (FileOutputStream out = new FileOutputStream(target, false)) {
             out.write(builder.toString().getBytes(StandardCharsets.UTF_8));
             out.flush();
         } catch (IOException e) {

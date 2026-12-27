@@ -422,7 +422,10 @@ def _single_stream(
         job.get("_user_agent", ""),
         job.get("_origin", ""),
     )
-    start = resume_from if info.get("resumable") and size and 0 < resume_from < size else 0
+    start = 0
+    if info.get("resumable") and size and 0 < resume_from < size and part.is_file():
+        disk_size = part.stat().st_size
+        start = min(resume_from, disk_size)
 
     session = requests.Session()
     request_headers = dict(headers)
@@ -466,12 +469,15 @@ def _single_stream(
     speed = 0.0
     last_time = time.monotonic()
     last_done = done
-    last_save = 0.0
-    mode = "ab" if start else "wb"
+    last_save = time.monotonic()
+    mode = "r+b" if start else "wb"
 
     try:
         chunk_size = THROTTLE_CHUNK if get_speed_limit_kbps() > 0 else CHUNK
         with response, open(part, mode, buffering=0) as handle:
+            if start:
+                handle.seek(start)
+                handle.truncate(start)
             for chunk in response.iter_content(chunk_size):
                 if job.get("cancel"):
                     raise Cancelled("İptal edildi")
@@ -490,12 +496,12 @@ def _single_stream(
                     last_save = now
     finally:
         session.close()
+        if done > 0:
+            _save_single_meta(meta_path, info, done)
 
     if job.get("cancel"):
-        _save_single_meta(meta_path, info, done)
         raise Cancelled("İptal edildi")
     _report(job, done, size, 0.0, final=False)
-    _save_single_meta(meta_path, info, done)
 
 
 def _save_single_meta(meta_path: Path, info: dict, done: int) -> None:
@@ -732,9 +738,10 @@ def download_file(
     cookies: str = "",
     user_agent: str = "",
     origin: str = "",
+    dir_resolver=None,
+    allow_html: bool = False,
 ) -> Path:
     """Dosyayı indirir ve son yolunu döndürür. İptalde ``Cancelled`` atar."""
-    folder.mkdir(parents=True, exist_ok=True)
     job["_referrer"] = referrer
     job["_cookies"] = cookies
     job["_user_agent"] = user_agent
@@ -742,6 +749,18 @@ def download_file(
     try:
         info = probe(url, referrer=referrer, cookies=cookies, user_agent=user_agent, origin=origin)
         name = safe_filename(filename, fallback="dosya") if filename else info["filename"]
+        ctype = str(info.get("content_type") or "").lower()
+        explicit_html = bool(filename and filename.lower().endswith((".html", ".htm")))
+        if not allow_html and "text/html" in ctype and not explicit_html:
+            raise DownloadError(
+                "Bu bağlantı dosya yerine web sayfası (HTML) döndürüyor. "
+                "Video veya medya sayfasıysa Video & Müzik bölümünden indirmeyi dene."
+            )
+        if callable(dir_resolver):
+            resolved = dir_resolver(name)
+            if resolved is not None:
+                folder = Path(resolved)
+        folder.mkdir(parents=True, exist_ok=True)
         target, part, meta_path, meta = _choose_target(
             folder,
             name,

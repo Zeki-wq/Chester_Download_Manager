@@ -2,6 +2,7 @@ const DEFAULT_APP = "http://127.0.0.1:8765";
 const $ = (selector) => document.querySelector(selector);
 
 let appBase = DEFAULT_APP;
+let activeBase = DEFAULT_APP;
 
 function normalizeUrl(value) {
   const text = String(value || "").trim();
@@ -12,16 +13,13 @@ function normalizeUrl(value) {
   return text;
 }
 
-function appTarget(url) {
-  return `${appBase}/#/yonetici?url=${encodeURIComponent(url)}`;
-}
-
 async function loadSettings() {
   const stored = await chrome.storage.sync.get({
     appUrl: DEFAULT_APP,
     autoIntercept: true,
   });
   appBase = String(stored.appUrl || DEFAULT_APP).replace(/\/+$/, "");
+  activeBase = appBase;
   const toggle = $("#autoIntercept");
   if (toggle) toggle.checked = Boolean(stored.autoIntercept);
 }
@@ -35,26 +33,72 @@ async function currentTab() {
   }
 }
 
-async function currentTabUrl() {
-  const tab = await currentTab();
-  const url = tab && tab.url ? tab.url : "";
-  return /^https?:\/\//i.test(url) ? url : "";
+async function getCookieHeader(url) {
+  try {
+    const cookies = await chrome.cookies.getAll({ url });
+    if (!cookies || !cookies.length) return "";
+    return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+  } catch {
+    return "";
+  }
+}
+
+async function findRunningBase() {
+  const candidates = [appBase];
+  if (appBase === DEFAULT_APP) {
+    candidates.push("http://127.0.0.1:8766", "http://127.0.0.1:8767", "http://127.0.0.1:8768");
+  }
+  for (const base of candidates) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 700);
+    try {
+      const response = await fetch(`${base}/api/status`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (response.ok) {
+        const data = await response.json();
+        activeBase = base;
+        return { base, data };
+      }
+    } catch {
+      /* devam */
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
+function launchDesktopApp(targetUrl = "") {
+  const proto = targetUrl
+    ? `chester://download?url=${encodeURIComponent(targetUrl)}`
+    : "chester://open";
+  chrome.tabs.create({ url: proto, active: false }, (tab) => {
+    if (tab && tab.id) {
+      setTimeout(() => chrome.tabs.remove(tab.id).catch(() => {}), 1500);
+    }
+  });
 }
 
 async function openUrlInCrow(item) {
+  const url = typeof item === "string" ? item : item.url;
+  const cookies = (typeof item === "object" && item.cookie) || (await getCookieHeader(url));
   const payload = typeof item === "string"
-    ? { url: item }
+    ? { url, cookies, source: "popup", open_modal: true }
     : {
         url: item.url,
         referer: item.referer || "",
         origin: item.origin || "",
         user_agent: item.userAgent || "",
-        cookies: item.cookie || "",
+        cookies,
         title: item.title || "",
+        source: "media_picker",
+        open_modal: true,
       };
   const status = $("#status");
   try {
-    const res = await fetch(`${appBase}/api/incoming`, {
+    const res = await fetch(`${activeBase}/api/incoming`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -66,9 +110,10 @@ async function openUrlInCrow(item) {
   } catch {
     /* sunucu kapalı */
   }
+  launchDesktopApp(url);
   if (status) {
     status.className = "status warn";
-    status.textContent = "Uygulama kapalı. Önce Chester Download Manager'ı başlat.";
+    status.textContent = "Chester başlatılıyor…";
   }
 }
 
@@ -116,22 +161,22 @@ async function loadDetectedMedia(tab) {
 
 async function checkApp() {
   const status = $("#status");
+  const openBtn = $("#openApp");
   status.className = "status";
   status.textContent = "Uygulama kontrol ediliyor…";
-  try {
-    const response = await fetch(`${appBase}/api/status`, { cache: "no-store" });
-    if (!response.ok) throw new Error(String(response.status));
-    const data = await response.json();
+  const found = await findRunningBase();
+  if (found) {
     status.className = "status ok";
-    status.textContent = data.ffmpeg
-      ? `Bağlı · v${data.version || "1.6.0"}`
+    status.textContent = found.data.ffmpeg
+      ? `Bağlı · v${found.data.version || "1.7.0"}`
       : "Bağlı · FFmpeg bulunamadı";
+    if (openBtn) openBtn.textContent = "Uygulamayı aç";
     return true;
-  } catch {
-    status.className = "status warn";
-    status.textContent = "Uygulama şu an kapalı. Önce Chester Download Manager'ı başlat.";
-    return false;
   }
+  status.className = "status warn";
+  status.textContent = "Chester kapalı. “Chester'ı başlat” düğmesine basabilirsin.";
+  if (openBtn) openBtn.textContent = "Chester'ı başlat";
+  return false;
 }
 
 async function send() {
@@ -149,11 +194,20 @@ async function send() {
 
   button.disabled = true;
   button.textContent = "Gönderiliyor…";
+  const tab = await currentTab();
+  const cookies = await getCookieHeader(url);
   try {
-    const res = await fetch(`${appBase}/api/incoming`, {
+    const res = await fetch(`${activeBase}/api/incoming`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url }),
+      body: JSON.stringify({
+        url,
+        referer: (tab && tab.url) || "",
+        title: (tab && tab.title) || "",
+        cookies,
+        source: "popup",
+        open_modal: true,
+      }),
     });
     if (res.ok) {
       window.close();
@@ -161,18 +215,19 @@ async function send() {
     }
     throw new Error("Uygulama kapalı");
   } catch {
+    launchDesktopApp(url);
     button.disabled = false;
     button.textContent = "İndirme yöneticisinde aç";
     const status = $("#status");
     status.className = "status warn";
-    status.textContent = "Uygulama kapalı. Önce Chester Download Manager'ı başlat.";
+    status.textContent = "Chester başlatılıyor… Birkaç saniye içinde açılır.";
   }
 }
 
 async function openApp() {
   const status = $("#status");
   try {
-    const res = await fetch(`${appBase}/api/focus`, {
+    const res = await fetch(`${activeBase}/api/focus`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: "{}",
@@ -184,10 +239,12 @@ async function openApp() {
   } catch {
     /* sunucu kapalı */
   }
+  launchDesktopApp();
   if (status) {
     status.className = "status warn";
-    status.textContent = "Uygulama kapalı. Önce Chester Download Manager'ı başlat.";
+    status.textContent = "Chester başlatılıyor…";
   }
+  setTimeout(checkApp, 2200);
 }
 
 async function init() {

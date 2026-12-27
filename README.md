@@ -13,7 +13,7 @@
 | **Windows** | `ChesterDownloadManager-Setup-<sürüm>.exe` | Kurulum sihirbazı (yönetici gerekmez) |
 | **Android** | `ChesterDownloadManager-<sürüm>.apk` | İmzalı release APK (GitHub Actions ile üretilir) |
 
-İndirme bağlantıları deponun **Releases** bölümünde: <https://github.com/Zeki-wq/t-m-platformlardan-indirme-yapan-uygulama/releases>
+İndirme bağlantıları deponun **Releases** bölümünde: <https://github.com/Zeki-wq/Chester_Download_Manager/releases>
 
 - **Windows:** Setup dosyasını çalıştır → İleri → Kur. Masaüstü ve Başlat menüsüne kısayol eklenir.
 - **Android (eski sürüm):** APK'yı telefona indir → aç → “Bilinmeyen kaynaklara izin ver” → Kur.
@@ -92,7 +92,7 @@ derle.bat
 Bu betik sırayla:
 
 1. `dist\ChesterDownloadManager\ChesterDownloadManager.exe` üretir (PyInstaller, birkaç dakika).
-2. Inno Setup kuruluysa `kurulum\ChesterDownloadManager-Setup-1.6.0.exe` dosyasını oluşturur.
+2. Inno Setup kuruluysa `kurulum\ChesterDownloadManager-Setup-1.7.0.exe` dosyasını oluşturur.
 
 Sadece Inno Setup ile kurulum dosyası üretmek için:
 
@@ -221,11 +221,11 @@ python desktop.py
 
 ## GitHub
 
-Depo: <https://github.com/Zeki-wq/t-m-platformlardan-indirme-yapan-uygulama>
+Depo: <https://github.com/Zeki-wq/Chester_Download_Manager>
 
 ```bat
-git clone https://github.com/Zeki-wq/t-m-platformlardan-indirme-yapan-uygulama.git
-cd t-m-platformlardan-indirme-yapan-uygulama
+git clone https://github.com/Zeki-wq/Chester_Download_Manager.git
+cd Chester_Download_Manager
 baslat.bat
 ```
 

@@ -187,6 +187,18 @@ public final class DownloadEngine {
             return false;
         }
 
+        // Eski yarım kalmış geçici dosyaları temizle (depolama birikmesini önle)
+        File[] stale = work.listFiles();
+        if (stale != null) {
+            long cutoff = System.currentTimeMillis() - 60 * 60 * 1000L;
+            for (File f : stale) {
+                if (f.isFile() && f.lastModified() < cutoff) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
+            }
+        }
+
         final Set<String> before = new HashSet<>(Arrays.asList(names(work)));
         final long startedAt = System.currentTimeMillis();
 

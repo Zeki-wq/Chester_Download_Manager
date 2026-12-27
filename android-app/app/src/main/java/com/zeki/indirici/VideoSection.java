@@ -91,6 +91,21 @@ public final class VideoSection {
         }
     }
 
+    public void refreshDefaults() {
+        if (engine.isDownloading()) {
+            return;
+        }
+        SharedPreferences prefs = prefs();
+        boolean audio = prefs.getBoolean("default_audio", false);
+        rgMode.check(audio ? R.id.rbAudio : R.id.rbVideo);
+        String qualityKey = audio ? "default_quality_audio" : "default_quality_video";
+        String defaultQuality = prefs.getString(qualityKey, "");
+        if (TextUtils.isEmpty(defaultQuality)) {
+            defaultQuality = prefs.getString("default_quality", "");
+        }
+        fillQuality(audio, defaultQuality);
+    }
+
     public void prefill(String url) {
         prefill(url, null, null, null, null);
     }
@@ -170,7 +185,13 @@ public final class VideoSection {
         }
 
         CharSequence raw = etUrl.getText();
-        final String url = raw == null ? "" : raw.toString().trim();
+        String normalized = raw == null ? "" : raw.toString().trim();
+        if (!normalized.isEmpty() && !normalized.startsWith("http://") && !normalized.startsWith("https://")
+                && normalized.contains(".") && !normalized.contains(" ")) {
+            normalized = "https://" + normalized;
+            etUrl.setText(normalized);
+        }
+        final String url = normalized;
         if (!url.startsWith("http")) {
             etUrl.setError(activity.getString(R.string.url_required));
             return;

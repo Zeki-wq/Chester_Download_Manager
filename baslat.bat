@@ -14,7 +14,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-python -c "import flask, yt_dlp, imageio_ffmpeg, webview" >nul 2>nul
+python -c "import flask, yt_dlp, imageio_ffmpeg, webview, requests" >nul 2>nul
 if errorlevel 1 (
     echo Gerekli paketler kuruluyor, ilk seferde birkac dakika surebilir...
     python -m pip install --upgrade pip >nul 2>nul

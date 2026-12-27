@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Chester Download Manager",
-  "version": "0.5.0",
-  "description": "Tarayıcı indirmelerini ve sayfadaki video akışlarını (HLS, DASH, MP4) Chester Download Manager'a gönderir.",
-  "permissions": ["contextMenus", "cookies", "downloads", "storage", "tabs", "webRequest"],
+  "version": "0.6.0",
+  "description": "Tarayıcı indirmelerini IDM gibi otomatik yakalar ve sayfadaki video akışlarını (YouTube, HLS, DASH, MP4) Chester Download Manager'a gönderir.",
+  "permissions": ["contextMenus", "cookies", "downloads", "storage", "tabs", "webNavigation", "webRequest"],
   "host_permissions": ["http://127.0.0.1/*", "http://localhost/*", "<all_urls>"],
   "background": {
     "service_worker": "background.js"

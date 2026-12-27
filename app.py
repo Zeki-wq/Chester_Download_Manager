@@ -41,8 +41,8 @@ from yt_dlp.utils import DownloadCancelled
 
 import downloader
 
-APP_VERSION = "1.6.0"
-GITHUB_REPO = "Zeki-wq/t-m-platformlardan-indirme-yapan-uygulama"
+APP_VERSION = "1.7.0"
+GITHUB_REPO = "Zeki-wq/Chester_Download_Manager"
 GITHUB_URL = f"https://github.com/{GITHUB_REPO}"
 UPDATE_CACHE_TTL = 600
 _UPDATE_CACHE = {"fetched": 0.0, "data": None}
@@ -52,6 +52,18 @@ FROZEN = bool(getattr(sys, "frozen", False))
 if FROZEN:
     BASE_DIR = Path(sys.executable).resolve().parent
     RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
+    _appdata = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+    DATA_DIR = _appdata / "ChesterDownloadManager"
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    # Eski sürümden (exe yanından) ayar/geçmiş taşı
+    for _legacy_name in ("ayarlar.json", "gecmis.json"):
+        _old = BASE_DIR / _legacy_name
+        _new = DATA_DIR / _legacy_name
+        if _old.is_file() and not _new.is_file():
+            try:
+                shutil.copy2(_old, _new)
+            except Exception:
+                pass
     _home = Path.home()
     _downloads = next(
         (folder for folder in (_home / "Downloads", _home / "İndirilenler") if folder.exists()),
@@ -61,17 +73,44 @@ if FROZEN:
 else:
     BASE_DIR = Path(__file__).resolve().parent
     RESOURCE_DIR = BASE_DIR
+    DATA_DIR = BASE_DIR
     DOWNLOAD_DIR = BASE_DIR / "indirilenler"
 
 STATIC_DIR = RESOURCE_DIR / "static"
-CONFIG_PATH = BASE_DIR / "ayarlar.json"
-HISTORY_PATH = BASE_DIR / "gecmis.json"
+CONFIG_PATH = DATA_DIR / "ayarlar.json"
+HISTORY_PATH = DATA_DIR / "gecmis.json"
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 URL_RE = re.compile(r"^https?://", re.I)
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 app = Flask(__name__, static_folder=str(STATIC_DIR), static_url_path="/static")
+
+
+@app.before_request
+def guard_csrf():
+    """Yabancı web sitelerinden gelen CSRF POST/DELETE isteklerini engeller."""
+    if request.method not in ("POST", "PUT", "DELETE"):
+        return None
+    origin = (request.headers.get("Origin") or "").strip()
+    referer = (request.headers.get("Referer") or "").strip()
+    is_ext_path = request.path in ("/api/status", "/api/incoming", "/api/focus")
+
+    def _is_local(value: str) -> bool:
+        return bool(re.match(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?(/|$)", value, re.I))
+
+    def _is_extension(value: str) -> bool:
+        return value.startswith(("chrome-extension://", "moz-extension://"))
+
+    if origin:
+        if _is_local(origin) or (is_ext_path and _is_extension(origin)):
+            return None
+        return jsonify(error="Yetkisiz kaynak (Origin)."), 403
+    if referer:
+        if _is_local(referer) or (is_ext_path and _is_extension(referer)):
+            return None
+        return jsonify(error="Yetkisiz kaynak (Referer)."), 403
+    return None
 
 
 @app.after_request
@@ -112,13 +151,66 @@ DEFAULT_CONFIG = {
     "cookies_file": "",
     "auto_clear_done": False,
     "auto_categorize": False,
-    "auto_start_files": False,
+    "auto_start_files": True,
     "speed_limit_kbps": 0,
     "max_concurrent": 2,
     "on_queue_done": "none",
     "download_dir": "",
     "language": "tr",
 }
+
+
+def _autostart_command() -> str:
+    if FROZEN:
+        return f'"{Path(sys.executable).resolve()}" --tray'
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    runner = pythonw if pythonw.is_file() else Path(sys.executable).resolve()
+    desktop_py = BASE_DIR / "desktop.py"
+    return f'"{runner}" "{desktop_py}" --tray'
+
+
+def get_autostart_enabled() -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Run",
+            0,
+            winreg.KEY_READ,
+        ) as key:
+            val, _ = winreg.QueryValueEx(key, "ChesterDownloadManager")
+            return bool(str(val or "").strip())
+    except OSError:
+        return False
+
+
+def set_autostart_enabled(enabled: bool) -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Run",
+            0,
+            winreg.KEY_SET_VALUE,
+        ) as key:
+            if enabled:
+                winreg.SetValueEx(
+                    key, "ChesterDownloadManager", 0, winreg.REG_SZ, _autostart_command()
+                )
+            else:
+                try:
+                    winreg.DeleteValue(key, "ChesterDownloadManager")
+                except FileNotFoundError:
+                    pass
+        return get_autostart_enabled()
+    except OSError:
+        return False
 
 CATEGORY_EXTS = {
     "video": {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".flv", ".wmv", ".ts", ".3gp"},
@@ -140,10 +232,12 @@ CATEGORY_SUBFOLDERS = {
 }
 
 MEDIA_PAGE_RE = re.compile(
-    r"(\.m3u8|\.mpd)(\?|#|$)|^https?://(?:www\.|m\.|music\.)?"
+    r"(\.m3u8|\.mpd)(\?|#|$)|^https?://(?:www\.|m\.|music\.|open\.|clips\.)?"
     r"(?:youtube\.com|youtu\.be|instagram\.com|tiktok\.com|x\.com|twitter\.com|"
-    r"vimeo\.com|dailymotion\.com|facebook\.com|fb\.watch|soundcloud\.com|"
-    r"twitch\.tv|reddit\.com|pinterest\.com|pin\.it)\b",
+    r"vimeo\.com|dailymotion\.com|dai\.ly|facebook\.com|fb\.watch|soundcloud\.com|"
+    r"twitch\.tv|reddit\.com|redd\.it|pinterest\.com|pin\.it|kick\.com|rumble\.com|"
+    r"bilibili\.com|streamable\.com|loom\.com|ok\.ru|vk\.com|bandcamp\.com|"
+    r"mixcloud\.com|odysee\.com|ted\.com)\b",
     re.I,
 )
 
@@ -607,8 +701,22 @@ PREVIEW_DIR = Path(tempfile.gettempdir()) / "crow-onizleme"
 PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
 PREVIEWS: dict[str, dict] = {}
 PREVIEWS_LOCK = threading.Lock()
+PREVIEW_PROCS: dict[str, subprocess.Popen] = {}
 PREVIEW_MAX_AGE = 2 * 24 * 3600
 PREVIEW_SECONDS = 60
+
+
+def kill_other_previews(keep_key: str = "") -> None:
+    with PREVIEWS_LOCK:
+        for k, proc in list(PREVIEW_PROCS.items()):
+            if k == keep_key:
+                continue
+            try:
+                if proc.poll() is None:
+                    proc.kill()
+            except Exception:
+                pass
+            PREVIEW_PROCS.pop(k, None)
 
 
 def prune_previews() -> None:
@@ -744,11 +852,24 @@ def build_preview(key: str, url: str, quality: str) -> None:
         if (video.get("ext") or "") == "webm":
             container = "webm"
         output = PREVIEW_DIR / f"{key}.{container}"
-        cmd.extend(["-c", "copy", "-avoid_negative_ts", "make_zero"])
+        audio_ext = (audio.get("ext") or "").lower() if audio else ""
+        audio_codec = (audio.get("acodec") or "").lower() if audio else ""
+        compatible_copy = True
+        if progressive is None and audio:
+            if container == "mp4" and audio_ext not in ("m4a", "mp4", "aac") and not audio_codec.startswith(("mp4a", "aac")):
+                compatible_copy = False
+            elif container == "webm" and audio_ext not in ("webm", "opus", "ogg") and not audio_codec.startswith(("opus", "vorbis")):
+                compatible_copy = False
+        if compatible_copy:
+            cmd.extend(["-c", "copy", "-avoid_negative_ts", "make_zero"])
+        else:
+            audio_enc = "aac" if container == "mp4" else "libopus"
+            cmd.extend(["-c:v", "copy", "-c:a", audio_enc, "-b:a", "128k", "-avoid_negative_ts", "make_zero"])
         if container == "mp4":
             cmd.extend(["-movflags", "+faststart"])
         cmd.extend(["-progress", "pipe:1", "-nostats", str(output)])
 
+        kill_other_previews(keep_key=key)
         update(status="preparing", percent=45.0)
         proc = subprocess.Popen(
             cmd,
@@ -758,6 +879,12 @@ def build_preview(key: str, url: str, quality: str) -> None:
             encoding="utf-8",
             errors="replace",
         )
+        with PREVIEWS_LOCK:
+            PREVIEW_PROCS[key] = proc
+            if len(PREVIEWS) > 40:
+                for old_k in sorted(PREVIEWS, key=lambda item_k: float(PREVIEWS[item_k].get("at") or 0))[:15]:
+                    if old_k != key:
+                        PREVIEWS.pop(old_k, None)
         tail_lines: list[str] = []
         try:
             for raw_line in proc.stdout or []:
@@ -781,6 +908,10 @@ def build_preview(key: str, url: str, quality: str) -> None:
         except subprocess.TimeoutExpired:
             proc.kill()
             raise RuntimeError("Önizleme hazırlama zaman aşımına uğradı.")
+        finally:
+            with PREVIEWS_LOCK:
+                if PREVIEW_PROCS.get(key) is proc:
+                    PREVIEW_PROCS.pop(key, None)
 
         if proc.returncode != 0 or not output.is_file() or output.stat().st_size == 0:
             detail = " ".join(tail_lines[-3:]).strip()
@@ -850,9 +981,34 @@ def maybe_schedule_queue_done() -> None:
             QUIT_CALLBACK()
         elif act == "sleep" and sys.platform == "win32":
             try:
-                subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"])
+                import ctypes
+
+                ctypes.windll.powrprof.SetSuspendState(False, False, False)
             except Exception:
                 pass
+
+
+def shutdown_cleanly(wait_seconds: float = 1.2) -> None:
+    """Kapanışta çalışan indirmeleri iptal edip meta/geçmişi güvenle kaydeder."""
+    cancel_queue_done_timer()
+    kill_other_previews()
+    active_states = {"queued", "starting", "downloading", "processing", "cancelling"}
+    has_active = False
+    with JOBS_LOCK:
+        for job in JOBS.values():
+            if job.get("status") in active_states:
+                job["cancel"] = True
+                if job.get("status") == "queued":
+                    job["status"] = "cancelled"
+                has_active = True
+    if has_active:
+        deadline = time.monotonic() + max(0.2, wait_seconds)
+        while time.monotonic() < deadline:
+            with WORKER_COND:
+                if ACTIVE_WORKERS == 0:
+                    break
+            time.sleep(0.08)
+    save_jobs()
 
     with QUEUE_DONE_LOCK:
         if QUEUE_DONE_TIMER is not None:
@@ -1012,8 +1168,8 @@ def build_ydl_opts(job: dict) -> dict:
         "windowsfilenames": True,
         "concurrent_fragment_downloads": 4,
         "continuedl": True,
-        "overwrites": False,
-        "ignoreerrors": False,
+        "overwrites": True,
+        "ignoreerrors": "only_download" if job.get("playlist") else False,
     }
     if headers:
         opts["http_headers"] = headers
@@ -1050,12 +1206,17 @@ def build_ydl_opts(job: dict) -> dict:
 def run_file_job(job: dict) -> None:
     job["status"] = "starting"
     job["started"] = time.time()
-    save_dir = resolve_job_dir(job)
+    base_dir = get_download_dir(str(job.get("save_dir") or ""))
     saved = get_url_headers(job["url"])
+
+    def _resolve_after_probe(probed_name: str) -> Path:
+        job["filename"] = probed_name
+        return resolve_job_dir(job)
+
     try:
         path = downloader.download_file(
             job["url"],
-            save_dir,
+            base_dir,
             job,
             filename=str(job.get("saved_name") or ""),
             segments=int(job.get("segment_choice") or 0),
@@ -1063,6 +1224,7 @@ def run_file_job(job: dict) -> None:
             cookies=str(job.get("cookies") or saved.get("Cookie") or ""),
             user_agent=str(job.get("user_agent") or saved.get("User-Agent") or ""),
             origin=str(job.get("origin") or saved.get("Origin") or ""),
+            dir_resolver=_resolve_after_probe,
         )
         job["filename"] = path.name
         job["title"] = path.name
@@ -1133,8 +1295,14 @@ def run_job(job: dict) -> None:
             info = ydl.extract_info(job["url"], download=True)
             if info and info.get("_type") == "playlist":
                 job["count"] = info.get("playlist_count") or job.get("count")
-            elif info and info.get("filepath"):
-                job["filename"] = os.path.basename(info["filepath"])
+            elif info:
+                final_fp = info.get("filepath")
+                if not final_fp:
+                    req_dls = info.get("requested_downloads") or []
+                    if req_dls and isinstance(req_dls[0], dict):
+                        final_fp = req_dls[0].get("filepath") or req_dls[0].get("_filename")
+                if final_fp:
+                    job["filename"] = os.path.basename(str(final_fp))
         if job.get("cancel"):
             job["status"] = "cancelled"
         else:
@@ -1167,7 +1335,12 @@ def worker_loop() -> None:
                 WORKER_COND.wait(timeout=1.0)
             ACTIVE_WORKERS += 1
         try:
-            job = JOBS.get(job_id)
+            with JOBS_LOCK:
+                job = JOBS.get(job_id)
+                if not job or job.get("status") != "queued" or job.get("cancel"):
+                    job = None
+                else:
+                    job["status"] = "starting"
             if job:
                 cancel_queue_done_timer()
                 run_job(job)
@@ -1210,7 +1383,8 @@ def api_status():
         speed_limit_kbps=int(CONFIG.get("speed_limit_kbps") or 0),
         max_concurrent=int(CONFIG.get("max_concurrent") or 2),
         auto_categorize=bool(CONFIG.get("auto_categorize", False)),
-        auto_start_files=bool(CONFIG.get("auto_start_files", False)),
+        auto_start_files=bool(CONFIG.get("auto_start_files", True)),
+        autostart=get_autostart_enabled(),
         on_queue_done=str(CONFIG.get("on_queue_done") or "none"),
         cookies=bool(active_cookie_source()),
         cookies_source=active_cookie_source(),
@@ -1229,7 +1403,8 @@ def settings_payload() -> dict:
         "cookies_file": CONFIG.get("cookies_file") or "",
         "auto_clear_done": bool(CONFIG.get("auto_clear_done", False)),
         "auto_categorize": bool(CONFIG.get("auto_categorize", False)),
-        "auto_start_files": bool(CONFIG.get("auto_start_files", False)),
+        "auto_start_files": bool(CONFIG.get("auto_start_files", True)),
+        "autostart": get_autostart_enabled(),
         "speed_limit_kbps": int(CONFIG.get("speed_limit_kbps") or 0),
         "max_concurrent": int(CONFIG.get("max_concurrent") or 2),
         "on_queue_done": str(CONFIG.get("on_queue_done") or "none"),
@@ -1250,13 +1425,19 @@ def api_get_settings():
 @app.post("/api/settings")
 def api_save_settings():
     data = request.get_json(silent=True) or {}
-    browser = str(data.get("cookies_from_browser") or "").strip().lower()
-    if browser and browser not in BROWSER_VALUES:
-        return jsonify(error="Geçersiz tarayıcı seçimi."), 400
+    if "cookies_from_browser" in data:
+        browser = str(data.get("cookies_from_browser") or "").strip().lower()
+        if browser and browser not in BROWSER_VALUES:
+            return jsonify(error="Geçersiz tarayıcı seçimi."), 400
+    else:
+        browser = None
 
-    cookies_file = str(data.get("cookies_file") or "").strip().strip('"')
-    if cookies_file and not Path(cookies_file).is_file():
-        return jsonify(error=f"Dosya bulunamadı: {cookies_file}"), 400
+    if "cookies_file" in data:
+        cookies_file = str(data.get("cookies_file") or "").strip().strip('"')
+        if cookies_file and not Path(cookies_file).is_file():
+            return jsonify(error=f"Dosya bulunamadı: {cookies_file}"), 400
+    else:
+        cookies_file = None
 
     if "download_dir" in data:
         dl_dir = str(data.get("download_dir") or "").strip().strip('"')
@@ -1281,6 +1462,9 @@ def api_save_settings():
     if "auto_start_files" in data:
         CONFIG["auto_start_files"] = bool(data.get("auto_start_files"))
 
+    if "autostart" in data:
+        set_autostart_enabled(bool(data.get("autostart")))
+
     if "speed_limit_kbps" in data:
         CONFIG["speed_limit_kbps"] = downloader.set_speed_limit_kbps(data.get("speed_limit_kbps"))
 
@@ -1299,8 +1483,10 @@ def api_save_settings():
         if CONFIG["on_queue_done"] == "none":
             cancel_queue_done_timer()
 
-    CONFIG["cookies_from_browser"] = browser
-    CONFIG["cookies_file"] = cookies_file
+    if browser is not None:
+        CONFIG["cookies_from_browser"] = browser
+    if cookies_file is not None:
+        CONFIG["cookies_file"] = cookies_file
     save_config()
     INFO_CACHE.clear()
     payload = settings_payload()
@@ -1737,9 +1923,62 @@ def api_quit():
     return jsonify(ok=True)
 
 
+def _enqueue_direct_file_job(
+    url: str,
+    filename: str = "",
+    title: str = "",
+    referer: str = "",
+    origin: str = "",
+    user_agent: str = "",
+    cookies: str = "",
+    segments: int = 0,
+    save_dir: str = "",
+) -> dict:
+    saved_name = str(filename or "").strip()[:200]
+    job = {
+        "id": uuid.uuid4().hex[:12],
+        "url": url,
+        "title": (title or saved_name or downloader.filename_from_url(url))[:300],
+        "kind": "file",
+        "mode": "file",
+        "quality": None,
+        "container": None,
+        "audio_format": None,
+        "playlist": False,
+        "count": 1,
+        "saved_name": saved_name,
+        "save_dir": str(save_dir or "").strip()[:400],
+        "segment_choice": max(0, min(32, int(segments or 0))),
+        "referrer": str(referer or "")[:2000],
+        "origin": str(origin or "")[:500],
+        "user_agent": str(user_agent or "")[:600],
+        "cookies": str(cookies or "")[:8000],
+        "status": "queued",
+        "percent": 0.0,
+        "speed": None,
+        "eta": None,
+        "size": None,
+        "downloaded": 0,
+        "indeterminate": False,
+        "connections": None,
+        "segments_pct": None,
+        "filename": None,
+        "error": None,
+        "index": None,
+        "created": time.time(),
+        "cancel": False,
+    }
+    with JOBS_LOCK:
+        JOBS[job["id"]] = job
+    cancel_queue_done_timer()
+    save_jobs()
+    JOB_QUEUE.put(job["id"])
+    return job
+
+
 @app.route("/api/incoming", methods=["POST", "OPTIONS"])
 def api_incoming():
-    """Eklentiden gelen bağlantıyı sekme açmadan doğrudan uygulamaya iletir."""
+    """Eklentiden gelen bağlantıyı sekme açmadan doğrudan uygulamaya iletir (IDM akışı)."""
     if request.method == "OPTIONS":
         return "", 204
     data = request.get_json(silent=True) or {}
@@ -1750,35 +1989,77 @@ def api_incoming():
     origin = str(data.get("origin") or "").strip()[:500]
     user_agent = str(data.get("user_agent") or "").strip()[:600]
     cookies = str(data.get("cookies") or "").strip()[:8000]
+    title = str(data.get("title") or "").strip()[:300]
+    filename = str(data.get("filename") or "").strip()[:200]
+    source = str(data.get("source") or "").strip().lower()
+    open_modal = bool(data.get("open_modal", source in ("overlay", "media_picker")))
+    auto_start_cfg = bool(CONFIG.get("auto_start_files", True))
+    auto_start = bool(data.get("auto_start")) if "auto_start" in data else auto_start_cfg
+
     remember_url_headers(url, http_headers_from(referer, user_agent, cookies, origin))
+
+    is_media = bool(MEDIA_PAGE_RE.search(url))
+    # Tarayıcı indirmesi yakalandıysa ve doğrudan dosya ise WebView polling beklemeden backend'de hemen başlat!
+    if source == "browser_download" and auto_start and not is_media:
+        job = _enqueue_direct_file_job(
+            url=url,
+            filename=filename,
+            title=filename or title,
+            referer=referer,
+            origin=origin,
+            user_agent=user_agent,
+            cookies=cookies,
+        )
+        with INCOMING_LOCK:
+            INCOMING_URLS.append(
+                {
+                    "url": url,
+                    "title": job["title"],
+                    "started_job_id": job["id"],
+                    "source": source,
+                    "at": time.time(),
+                }
+            )
+            if len(INCOMING_URLS) > 30:
+                del INCOMING_URLS[:-30]
+        if WINDOW_ALIVE and callable(FOCUS_CALLBACK):
+            _trigger_async(FOCUS_CALLBACK)
+        return jsonify(ok=True, action="started", job=public_job(job))
+
     item = {
         "url": url,
         "referer": referer,
         "origin": origin,
         "user_agent": user_agent,
         "cookies": cookies,
-        "title": str(data.get("title") or "").strip()[:300],
-        "filename": str(data.get("filename") or "").strip()[:200],
-        "auto_start": bool(CONFIG.get("auto_start_files", False)),
+        "title": title,
+        "filename": filename,
+        "source": source,
+        "open_modal": open_modal,
+        "auto_start": auto_start,
         "at": time.time(),
     }
     with INCOMING_LOCK:
         INCOMING_URLS.append(item)
-        if len(INCOMING_URLS) > 20:
-            del INCOMING_URLS[:-20]
+        if len(INCOMING_URLS) > 30:
+            del INCOMING_URLS[:-30]
     if WINDOW_ALIVE and callable(FOCUS_CALLBACK):
         _trigger_async(FOCUS_CALLBACK)
-    return jsonify(ok=True)
+    return jsonify(ok=True, action="queued_ui")
 
 
 @app.get("/api/jobs")
 def api_jobs():
     now = time.time()
+    cleared_any = False
     with JOBS_LOCK:
         for job_id, job in list(JOBS.items()):
             if job.get("_auto_clear") and job.get("finished") and now - job["finished"] > 25:
                 JOBS.pop(job_id, None)
+                cleared_any = True
         jobs = [public_job(j) for j in JOBS.values()]
+    if cleared_any:
+        save_jobs()
     jobs.sort(key=lambda j: j["created"], reverse=True)
     with INCOMING_LOCK:
         incoming = list(INCOMING_URLS)
@@ -1817,6 +2098,7 @@ def api_resume_job(job_id: str):
     job["eta"] = None
     job["indeterminate"] = False
     job["connections"] = None
+    job["segments_pct"] = None
     job["downloaded"] = 0
     job["created"] = time.time()
     for key in ("started", "finished", "_auto_clear"):
@@ -2065,11 +2347,21 @@ def job_file_path(job: dict) -> Path | None:
         return path
     if job.get("status") != "done":
         return None
-    matches = [
-        p for p in sorted(folder.glob(Path(name).stem + ".*"))
-        if p.is_file() and not p.name.endswith((".indirici.part", ".indirici.json", ".part", ".ytdl"))
-    ]
-    return matches[0] if matches else None
+    stem = Path(name).stem
+    base_stem = re.sub(r"\.f\d+$", "", stem)
+    candidates = [stem] if base_stem == stem else [base_stem, stem]
+    for s in candidates:
+        matches = [
+            p for p in sorted(folder.glob(glob_escape(s) + ".*"))
+            if p.is_file() and not p.name.endswith((".indirici.part", ".indirici.json", ".part", ".ytdl"))
+        ]
+        if matches:
+            return matches[0]
+    return None
+
+
+def glob_escape(text: str) -> str:
+    return re.sub(r"([*?\[\]])", r"[\1]", text)
 
 
 @app.get("/api/jobs/<job_id>/file")

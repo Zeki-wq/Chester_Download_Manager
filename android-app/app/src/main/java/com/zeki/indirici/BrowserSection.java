@@ -242,6 +242,22 @@ public final class BrowserSection {
             }
 
             @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                super.doUpdateVisitedHistory(view, url, isReload);
+                if (destroyed || TextUtils.isEmpty(url)) {
+                    return;
+                }
+                if (!url.equals(currentPageUrl)) {
+                    currentPageUrl = url;
+                    mediaLinks.clear();
+                    address.setText(url);
+                    updateNav();
+                    updateMediaUi();
+                    scanMedia(false);
+                }
+            }
+
+            @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 if (destroyed) {
                     return;
