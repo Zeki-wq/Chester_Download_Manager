@@ -1,5 +1,5 @@
 const DEFAULT_APP = "http://127.0.0.1:8765";
-const MENU_ID = "crow-send";
+const MENU_ID = "chester-send";
 const MEDIA_RE = /(\.m3u8|\.mpd|\.mp4|\.webm|\.mkv|\.mov|\.m4v)(\?|#|$)|[?&]mime=video(%2F|\/)/i;
 const SKIP_RE = /(\.ts(\?|#|$)|\.m4s(\?|#|$)|init\.mp4|(?:^|[/_-])(seg|chunk|frag)[_-]?\d+|googlevideo\.com\/videoplayback|ytimg\.com|doubleclick\.net|googlesyndication\.com|googleadservices\.com|\/pagead\/)/i;
 const MEDIA_CT_RE = /(mpegurl|dash\+xml|^video\/(mp4|webm|x-matroska|quicktime)|^audio\/(mpeg|mp4|aac|ogg|flac))/i;
@@ -9,6 +9,7 @@ const tabMedia = new Map();
 const tabLocks = new Map();
 const requestMeta = new Map();
 const interceptedIds = new Set();
+let altBypassUntil = 0;
 
 function runTabSerialized(tabId, fn) {
   const prev = tabLocks.get(tabId) || Promise.resolve();
@@ -110,6 +111,7 @@ function recordMedia(tabId, url, tag, meta = {}) {
       if (!existing.origin && meta.origin) existing.origin = meta.origin;
       if (!existing.userAgent && meta.userAgent) existing.userAgent = meta.userAgent;
       if (!existing.cookie && meta.cookie) existing.cookie = meta.cookie;
+      if (!existing.size && meta.size) existing.size = meta.size;
       saveTabMediaSession(tabId);
       return;
     }
@@ -125,6 +127,7 @@ function recordMedia(tabId, url, tag, meta = {}) {
     const entry = {
       url,
       tag,
+      size: meta.size || 0,
       referer: meta.referer || meta.origin || tabUrl || "",
       origin: meta.origin || "",
       userAgent: meta.userAgent || "",
@@ -153,7 +156,21 @@ function buildProtocolUrl(url, referer = "", title = "") {
   return `chester://download?${params.toString()}`;
 }
 
-chrome.runtime.onInstalled.addListener(() => {
+async function reinjectAllTabs() {
+  if (!chrome.scripting || !chrome.tabs) return;
+  try {
+    const tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] });
+    for (const tab of tabs) {
+      if (!tab || !tab.id) continue;
+      chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        files: ["content.js"],
+      }).catch(() => {});
+    }
+  } catch { /* yoksay */ }
+}
+
+function setupMenus() {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: MENU_ID,
@@ -161,6 +178,16 @@ chrome.runtime.onInstalled.addListener(() => {
       contexts: ["link", "video", "audio", "image"],
     });
   });
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  setupMenus();
+  reinjectAllTabs();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  setupMenus();
+  reinjectAllTabs();
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
@@ -213,14 +240,14 @@ chrome.webRequest.onHeadersReceived.addListener(
     if (!/^https?:\/\//i.test(url) || SKIP_RE.test(url)) return;
     const headers = details.responseHeaders || [];
     let contentType = "";
+    let contentLength = 0;
     for (const h of headers) {
-      if ((h.name || "").toLowerCase() === "content-type") {
-        contentType = h.value || "";
-        break;
-      }
+      const n = (h.name || "").toLowerCase();
+      if (n === "content-type") contentType = h.value || "";
+      else if (n === "content-length") contentLength = parseInt(h.value || "0", 10) || 0;
     }
     if (MEDIA_CT_RE.test(contentType)) {
-      const meta = requestMeta.get(details.requestId) || {};
+      const meta = { ...(requestMeta.get(details.requestId) || {}), size: contentLength };
       recordMedia(details.tabId, url, mediaTag(url, contentType), meta);
     }
   },
@@ -249,6 +276,11 @@ if (chrome.webNavigation && chrome.webNavigation.onHistoryStateUpdated) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return false;
+  if (msg.type === "altBypass") {
+    altBypassUntil = Date.now() + 3500;
+    sendResponse({ ok: true });
+    return false;
+  }
   if (msg.type === "getTabMedia") {
     getTabMediaList(msg.tabId).then((items) => sendResponse({ items }));
     return true;
@@ -261,8 +293,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     (async () => {
       let target = null;
 
-      // 1) YouTube, Instagram, TikTok, X, Twitch vb. bilinen video sayfalarında
-      //    sessiz googlevideo/CDN parçası yerine doğrudan sayfa adresini gönder (yt-dlp tam kalite indirir).
       if (tabUrl && KNOWN_VIDEO_PAGE_RE.test(tabUrl)) {
         const cookies = await getCookieHeader(tabUrl);
         target = {
@@ -275,7 +305,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         };
       }
 
-      // 2) Tıklanan <video> etiketinin kendi geçerli http(s) src'si varsa (blob/googlevideo değilse) onu tercih et.
       if (!target && msg.srcUrl && /^https?:\/\//i.test(msg.srcUrl) && !SKIP_RE.test(msg.srcUrl)) {
         const list = tabId >= 0 ? (await getTabMediaList(tabId)) : [];
         const matched = list.find((item) => item.url === msg.srcUrl);
@@ -292,7 +321,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         };
       }
 
-      // 3) Sekmede yakalanan en iyi HLS/DASH/MP4 akışını kullan.
       if (!target) {
         const list = tabId >= 0 ? (await getTabMediaList(tabId)) : [];
         if (list.length > 0) {
@@ -311,7 +339,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
       }
 
-      // 4) Son çare: sayfa adresi
       if (!target && tabUrl && /^https?:\/\//i.test(tabUrl)) {
         const cookies = await getCookieHeader(tabUrl);
         target = {
@@ -386,7 +413,6 @@ async function pingBase(base, timeoutMs = 800) {
 
 async function resolveActiveBase(configuredBase) {
   if (await pingBase(configuredBase, 900)) return configuredBase;
-  // Varsayılan port doluysa Chester 8766..8768'e geçmiş olabilir
   if (configuredBase === DEFAULT_APP) {
     for (const port of [8766, 8767, 8768]) {
       const candidate = `http://127.0.0.1:${port}`;
@@ -429,6 +455,8 @@ function basenameOnly(path) {
 chrome.downloads.onCreated.addListener(async (item) => {
   try {
     if (!item || interceptedIds.has(item.id)) return;
+    if (Date.now() < altBypassUntil) return;
+
     const { appUrl, autoIntercept, excluded } = await getSettings();
     if (!autoIntercept) return;
 
@@ -452,15 +480,13 @@ chrome.downloads.onCreated.addListener(async (item) => {
       cookies,
       filename: basenameOnly(item.filename),
       source: "browser_download",
-      auto_start: true,
     });
 
-    // Yalnızca Chester indirmeyi başarıyla devraldıysa Chrome indirmesini iptal et (sıfır veri kaybı!)
     if (!ok) return;
 
     try {
       await chrome.downloads.cancel(item.id);
-    } catch { /* zaten bitmiş veya iptal edilmiş olabilir */ }
+    } catch { /* yoksay */ }
     try {
       await chrome.downloads.erase({ id: item.id });
     } catch { /* yoksay */ }

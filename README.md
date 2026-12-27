@@ -1,4 +1,4 @@
-﻿# Chester Download Manager
+# Chester Download Manager
 
 **Windows masaüstü** ve **Android** için tam özellikli indirme yöneticisi: video ve müzik araması, yerleşik önizleme, segmentli dosya indirme, devam ettirme, Chrome eklentisi ve Android'de kendi Chromium tabanlı tarayıcısı. Linki yapıştır ya da arama yap; videoları **MP4**, müzikleri **MP3** (ve daha fazlası) olarak istediğin kalitede indir. Masaüstü sürümü tarayıcı sekmesi değil, kendi penceresinde açılan bir uygulamadır.
 
@@ -92,7 +92,7 @@ derle.bat
 Bu betik sırayla:
 
 1. `dist\ChesterDownloadManager\ChesterDownloadManager.exe` üretir (PyInstaller, birkaç dakika).
-2. Inno Setup kuruluysa `kurulum\ChesterDownloadManager-Setup-1.7.0.exe` dosyasını oluşturur.
+2. Inno Setup kuruluysa `kurulum\ChesterDownloadManager-Setup-2.0.0.exe` dosyasını oluşturur.
 
 Sadece Inno Setup ile kurulum dosyası üretmek için:
 

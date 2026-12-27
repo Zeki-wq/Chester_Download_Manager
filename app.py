@@ -31,22 +31,11 @@ import time
 import uuid
 import webbrowser
 import hashlib
+import importlib.abc
+import importlib.machinery
 import tempfile
+import zipfile
 from pathlib import Path
-
-import requests
-import yt_dlp
-from flask import Flask, Response, jsonify, request, send_from_directory, stream_with_context
-from yt_dlp.utils import DownloadCancelled
-
-import downloader
-
-APP_VERSION = "1.7.0"
-GITHUB_REPO = "Zeki-wq/Chester_Download_Manager"
-GITHUB_URL = f"https://github.com/{GITHUB_REPO}"
-UPDATE_CACHE_TTL = 600
-_UPDATE_CACHE = {"fetched": 0.0, "data": None}
-_UPDATE_CACHE_LOCK = threading.Lock()
 
 FROZEN = bool(getattr(sys, "frozen", False))
 if FROZEN:
@@ -55,7 +44,6 @@ if FROZEN:
     _appdata = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
     DATA_DIR = _appdata / "ChesterDownloadManager"
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    # Eski sürümden (exe yanından) ayar/geçmiş taşı
     for _legacy_name in ("ayarlar.json", "gecmis.json"):
         _old = BASE_DIR / _legacy_name
         _new = DATA_DIR / _legacy_name
@@ -75,6 +63,32 @@ else:
     RESOURCE_DIR = BASE_DIR
     DATA_DIR = BASE_DIR
     DOWNLOAD_DIR = BASE_DIR / "indirilenler"
+
+YTDLP_OVERRIDE_DIR = DATA_DIR / "yt_dlp_override"
+if (YTDLP_OVERRIDE_DIR / "yt_dlp" / "__init__.py").is_file():
+    class _YtDlpOverrideFinder(importlib.abc.MetaPathFinder):
+        def find_spec(self, fullname, path, target=None):
+            if fullname == "yt_dlp" or fullname.startswith("yt_dlp."):
+                search = [str(YTDLP_OVERRIDE_DIR)] if path is None else path
+                return importlib.machinery.PathFinder.find_spec(fullname, search, target)
+            return None
+
+    sys.path.insert(0, str(YTDLP_OVERRIDE_DIR))
+    sys.meta_path.insert(0, _YtDlpOverrideFinder())
+
+import requests
+import yt_dlp
+from flask import Flask, Response, jsonify, request, send_from_directory, stream_with_context
+from yt_dlp.utils import DownloadCancelled
+
+import downloader
+
+APP_VERSION = "2.0.0"
+GITHUB_REPO = "Zeki-wq/Chester_Download_Manager"
+GITHUB_URL = f"https://github.com/{GITHUB_REPO}"
+UPDATE_CACHE_TTL = 600
+_UPDATE_CACHE = {"fetched": 0.0, "data": None}
+_UPDATE_CACHE_LOCK = threading.Lock()
 
 STATIC_DIR = RESOURCE_DIR / "static"
 CONFIG_PATH = DATA_DIR / "ayarlar.json"
@@ -152,6 +166,8 @@ DEFAULT_CONFIG = {
     "auto_clear_done": False,
     "auto_categorize": False,
     "auto_start_files": True,
+    "clipboard_monitor": False,
+    "schedule_time": "",
     "speed_limit_kbps": 0,
     "max_concurrent": 2,
     "on_queue_done": "none",
@@ -946,7 +962,23 @@ INCOMING_LOCK = threading.Lock()
 FOCUS_CALLBACK = None
 QUIT_CALLBACK = None
 PICK_FOLDER_CALLBACK = None
+NOTIFY_CALLBACK = None
+CLIPBOARD_READER_CALLBACK = None
 WINDOW_ALIVE = False
+CLIPBOARD_STATE = {"last_seen": "", "pending_url": ""}
+CLIPBOARD_LOCK = threading.Lock()
+CLIPBOARD_FILE_RE = re.compile(
+    r"^https?://[^\s\"'<>]+\.(?:zip|rar|7z|tar|gz|xz|exe|msi|msix|iso|apk|dmg|pdf|epub|mp4|mkv|webm|mov|mp3|flac|wav|m4a)(?:\?[^\s\"'<>]*)?$",
+    re.I,
+)
+
+
+def notify_user(title: str, message: str) -> None:
+    if callable(NOTIFY_CALLBACK):
+        try:
+            NOTIFY_CALLBACK(str(title or "Chester Download Manager"), str(message or ""))
+        except Exception:
+            pass
 
 
 def cancel_queue_done_timer() -> None:
@@ -958,10 +990,10 @@ def cancel_queue_done_timer() -> None:
 
 
 def maybe_schedule_queue_done() -> None:
-    """Tüm aktif/sırada işler bittiğinde seçili bitiş eylemini (kapat/uyut) 5 sn sonra uygular."""
+    """Tüm aktif/sırada işler bittiğinde seçili bitiş eylemini (kapat/uyut/kapatPC) 5 sn sonra uygular."""
     global QUEUE_DONE_TIMER
     action = str(CONFIG.get("on_queue_done") or "none").lower()
-    if action not in ("quit", "sleep"):
+    if action not in ("quit", "sleep", "shutdown"):
         return
     active_states = {"queued", "starting", "downloading", "processing", "cancelling"}
     with JOBS_LOCK:
@@ -986,6 +1018,18 @@ def maybe_schedule_queue_done() -> None:
                 ctypes.windll.powrprof.SetSuspendState(False, False, False)
             except Exception:
                 pass
+        elif act == "shutdown" and sys.platform == "win32":
+            try:
+                subprocess.Popen(["shutdown", "/s", "/t", "30", "/c", "Chester Download Manager: Tüm indirmeler tamamlandı."])
+            except Exception:
+                pass
+
+    with QUEUE_DONE_LOCK:
+        if QUEUE_DONE_TIMER is not None:
+            QUEUE_DONE_TIMER.cancel()
+        QUEUE_DONE_TIMER = threading.Timer(5.0, _execute)
+        QUEUE_DONE_TIMER.daemon = True
+        QUEUE_DONE_TIMER.start()
 
 
 def shutdown_cleanly(wait_seconds: float = 1.2) -> None:
@@ -1009,13 +1053,6 @@ def shutdown_cleanly(wait_seconds: float = 1.2) -> None:
                     break
             time.sleep(0.08)
     save_jobs()
-
-    with QUEUE_DONE_LOCK:
-        if QUEUE_DONE_TIMER is not None:
-            QUEUE_DONE_TIMER.cancel()
-        QUEUE_DONE_TIMER = threading.Timer(5.0, _execute)
-        QUEUE_DONE_TIMER.daemon = True
-        QUEUE_DONE_TIMER.start()
 
 
 def save_jobs() -> None:
@@ -1345,6 +1382,7 @@ def worker_loop() -> None:
                 cancel_queue_done_timer()
                 run_job(job)
                 if job.get("status") == "done":
+                    notify_user("İndirme Tamamlandı", str(job.get("filename") or job.get("title") or ""))
                     maybe_schedule_queue_done()
         except Exception:  # noqa: BLE001
             pass
@@ -1355,9 +1393,55 @@ def worker_loop() -> None:
             JOB_QUEUE.task_done()
 
 
+def _scheduler_and_clipboard_loop() -> None:
+    last_triggered_day = ""
+    while True:
+        time.sleep(2.0)
+        try:
+            sched = str(CONFIG.get("schedule_time") or "").strip()
+            if sched and re.fullmatch(r"\d{2}:\d{2}", sched):
+                now_hm = time.strftime("%H:%M")
+                today_key = f"{time.strftime('%Y-%m-%d')}|{sched}"
+                if now_hm == sched and last_triggered_day != today_key:
+                    last_triggered_day = today_key
+                    resumed: list[str] = []
+                    with JOBS_LOCK:
+                        for jid, j in JOBS.items():
+                            if j.get("status") in ("cancelled", "error"):
+                                j["cancel"] = False
+                                j["status"] = "queued"
+                                j["error"] = None
+                                resumed.append(jid)
+                    for jid in resumed:
+                        JOB_QUEUE.put(jid)
+                    if resumed:
+                        save_jobs()
+                        notify_user("Zamanlayıcı Başladı", f"{len(resumed)} indirme kuyruğa alındı.")
+        except Exception:
+            pass
+
+        try:
+            if CONFIG.get("clipboard_monitor") and callable(CLIPBOARD_READER_CALLBACK):
+                raw_clip = str(CLIPBOARD_READER_CALLBACK() or "").strip()
+                if raw_clip and len(raw_clip) < 2000:
+                    with CLIPBOARD_LOCK:
+                        is_new = raw_clip != CLIPBOARD_STATE["last_seen"]
+                        if is_new:
+                            CLIPBOARD_STATE["last_seen"] = raw_clip
+                    if is_new and (CLIPBOARD_FILE_RE.match(raw_clip) or MEDIA_PAGE_RE.search(raw_clip)):
+                        with JOBS_LOCK:
+                            already = any(j.get("url") == raw_clip for j in JOBS.values())
+                        if not already:
+                            with CLIPBOARD_LOCK:
+                                CLIPBOARD_STATE["pending_url"] = raw_clip
+        except Exception:
+            pass
+
+
 load_jobs()
 for _i in range(MAX_WORKERS):
-    threading.Thread(target=worker_loop, name=f"crow-{_i + 1}", daemon=True).start()
+    threading.Thread(target=worker_loop, name=f"chester-{_i + 1}", daemon=True).start()
+threading.Thread(target=_scheduler_and_clipboard_loop, name="chester-sched", daemon=True).start()
 
 
 # --------------------------------------------------------------------------- #
@@ -1384,6 +1468,8 @@ def api_status():
         max_concurrent=int(CONFIG.get("max_concurrent") or 2),
         auto_categorize=bool(CONFIG.get("auto_categorize", False)),
         auto_start_files=bool(CONFIG.get("auto_start_files", True)),
+        clipboard_monitor=bool(CONFIG.get("clipboard_monitor", False)),
+        schedule_time=str(CONFIG.get("schedule_time") or ""),
         autostart=get_autostart_enabled(),
         on_queue_done=str(CONFIG.get("on_queue_done") or "none"),
         cookies=bool(active_cookie_source()),
@@ -1404,6 +1490,8 @@ def settings_payload() -> dict:
         "auto_clear_done": bool(CONFIG.get("auto_clear_done", False)),
         "auto_categorize": bool(CONFIG.get("auto_categorize", False)),
         "auto_start_files": bool(CONFIG.get("auto_start_files", True)),
+        "clipboard_monitor": bool(CONFIG.get("clipboard_monitor", False)),
+        "schedule_time": str(CONFIG.get("schedule_time") or ""),
         "autostart": get_autostart_enabled(),
         "speed_limit_kbps": int(CONFIG.get("speed_limit_kbps") or 0),
         "max_concurrent": int(CONFIG.get("max_concurrent") or 2),
@@ -1462,6 +1550,16 @@ def api_save_settings():
     if "auto_start_files" in data:
         CONFIG["auto_start_files"] = bool(data.get("auto_start_files"))
 
+    if "clipboard_monitor" in data:
+        CONFIG["clipboard_monitor"] = bool(data.get("clipboard_monitor"))
+        if not CONFIG["clipboard_monitor"]:
+            with CLIPBOARD_LOCK:
+                CLIPBOARD_STATE["pending_url"] = ""
+
+    if "schedule_time" in data:
+        st = str(data.get("schedule_time") or "").strip()
+        CONFIG["schedule_time"] = st if (not st or re.fullmatch(r"\d{2}:\d{2}", st)) else ""
+
     if "autostart" in data:
         set_autostart_enabled(bool(data.get("autostart")))
 
@@ -1479,7 +1577,7 @@ def api_save_settings():
 
     if "on_queue_done" in data:
         act = str(data.get("on_queue_done") or "none").strip().lower()
-        CONFIG["on_queue_done"] = act if act in ("none", "quit", "sleep") else "none"
+        CONFIG["on_queue_done"] = act if act in ("none", "quit", "sleep", "shutdown") else "none"
         if CONFIG["on_queue_done"] == "none":
             cancel_queue_done_timer()
 
@@ -1703,6 +1801,53 @@ def api_stream():
             continue
         forward[str(key)] = str(value)
     forward.setdefault("Accept", "*/*")
+
+    # HLS (.m3u8) akışları tarayıcı <video> etiketinde doğrudan oynamaz; FFmpeg ile canlı MP4'e çevirip aktar.
+    is_hls = bool(re.search(r"\.m3u8(\?|#|$)", str(media.get("url") or ""), re.I)) or str(media.get("ext") or "").lower() == "m3u8"
+    if is_hls and FFMPEG:
+        ua = forward.get("User-Agent") or downloader.USER_AGENT
+        hdr_lines = "".join(
+            f"{k}: {v}\r\n"
+            for k, v in forward.items()
+            if k.lower() not in ("user-agent", "accept") and v
+        )
+        cmd = [str(FFMPEG), "-hide_banner", "-loglevel", "error", "-user_agent", ua]
+        if hdr_lines:
+            cmd.extend(["-headers", hdr_lines])
+        cmd.extend(["-t", str(PREVIEW_SECONDS if mode == "video" else 600), "-i", str(media["url"])])
+        if mode == "audio":
+            cmd.extend(["-vn", "-c:a", "aac", "-b:a", "160k", "-f", "adts", "pipe:1"])
+            mime = "audio/aac"
+        else:
+            cmd.extend([
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+                "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+                "pipe:1",
+            ])
+            mime = "video/mp4"
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+        def relay_ffmpeg():
+            try:
+                while True:
+                    chunk = proc.stdout.read(64 * 1024) if proc.stdout else b""
+                    if not chunk:
+                        break
+                    yield chunk
+            finally:
+                try:
+                    if proc.poll() is None:
+                        proc.kill()
+                except Exception:
+                    pass
+
+        return Response(
+            stream_with_context(relay_ffmpeg()),
+            status=200,
+            headers={"Cache-Control": "no-store", "Content-Type": mime},
+            direct_passthrough=True,
+        )
+
     range_header = request.headers.get("Range")
     if range_header:
         forward["Range"] = range_header
@@ -1809,6 +1954,9 @@ def api_download():
     if not is_url(url):
         return jsonify(error="Geçerli bir http(s) linki gir."), 400
 
+    start_paused = bool(data.get("start_paused"))
+    initial_status = "cancelled" if start_paused else "queued"
+
     if data.get("mode") == "file":
         try:
             segment_choice = max(0, min(32, int(data.get("segments") or 0)))
@@ -1834,15 +1982,15 @@ def api_download():
             "origin": str(data.get("origin") or "")[:500],
             "user_agent": str(data.get("user_agent") or "")[:600],
             "cookies": str(data.get("cookies") or "")[:8000],
-            "status": "queued",
+            "status": initial_status,
             "percent": 0.0,
             "speed": None,
             "eta": None,
-            "size": None,
+            "size": data.get("size") or None,
             "downloaded": 0,
             "indeterminate": False,
             "connections": None,
-            "filename": None,
+            "filename": saved_name or None,
             "error": None,
             "index": None,
             "created": time.time(),
@@ -1851,7 +1999,8 @@ def api_download():
         with JOBS_LOCK:
             JOBS[job["id"]] = job
         save_jobs()
-        JOB_QUEUE.put(job["id"])
+        if not start_paused:
+            JOB_QUEUE.put(job["id"])
         return jsonify(job=public_job(job)), 202
 
     mode = "audio" if data.get("mode") == "audio" else "video"
@@ -1872,7 +2021,7 @@ def api_download():
         "origin": str(data.get("origin") or "")[:500],
         "user_agent": str(data.get("user_agent") or "")[:600],
         "cookies": str(data.get("cookies") or "")[:8000],
-        "status": "queued",
+        "status": initial_status,
         "percent": 0.0,
         "speed": None,
         "eta": None,
@@ -1886,7 +2035,8 @@ def api_download():
     with JOBS_LOCK:
         JOBS[job["id"]] = job
     save_jobs()
-    JOB_QUEUE.put(job["id"])
+    if not start_paused:
+        JOB_QUEUE.put(job["id"])
     return jsonify(job=public_job(job)), 202
 
 
@@ -2024,6 +2174,7 @@ def api_incoming():
                 del INCOMING_URLS[:-30]
         if WINDOW_ALIVE and callable(FOCUS_CALLBACK):
             _trigger_async(FOCUS_CALLBACK)
+        notify_user("İndirme Başlatıldı", job["title"])
         return jsonify(ok=True, action="started", job=public_job(job))
 
     item = {
@@ -2064,7 +2215,78 @@ def api_jobs():
     with INCOMING_LOCK:
         incoming = list(INCOMING_URLS)
         INCOMING_URLS.clear()
-    return jsonify(jobs=jobs[:150], incoming=incoming)
+    with CLIPBOARD_LOCK:
+        clip_url = CLIPBOARD_STATE["pending_url"]
+    return jsonify(jobs=jobs[:150], incoming=incoming, clipboard_url=clip_url)
+
+
+@app.post("/api/clipboard/dismiss")
+def api_clipboard_dismiss():
+    with CLIPBOARD_LOCK:
+        CLIPBOARD_STATE["pending_url"] = ""
+    return jsonify(ok=True)
+
+
+@app.post("/api/schedule")
+def api_schedule():
+    data = request.get_json(silent=True) or {}
+    st = str(data.get("schedule_time") or "").strip()
+    if st and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", st):
+        return jsonify(error="Geçerli bir saat gir (SS:DD, örn. 02:30)."), 400
+    CONFIG["schedule_time"] = st
+    if "on_queue_done" in data:
+        act = str(data.get("on_queue_done") or "none").strip().lower()
+        CONFIG["on_queue_done"] = act if act in ("none", "quit", "sleep", "shutdown") else "none"
+    save_config()
+    return jsonify(ok=True, schedule_time=CONFIG["schedule_time"], on_queue_done=CONFIG["on_queue_done"])
+
+
+@app.post("/api/jobs/<job_id>/refresh-url")
+def api_refresh_job_url(job_id: str):
+    """Süresi dolmuş indirme bağlantısını yeni adresle günceller ve kaldığı yerden sürdürür."""
+    job = JOBS.get(job_id)
+    if not job:
+        return jsonify(error="İndirme bulunamadı."), 404
+    if job.get("status") not in ("cancelled", "error"):
+        return jsonify(error="Yalnızca duraklatılmış veya hatalı indirmelerin adresi yenilenebilir."), 409
+    data = request.get_json(silent=True) or {}
+    new_url = str(data.get("url") or "").strip()
+    if not is_url(new_url):
+        return jsonify(error="Geçerli bir http(s) bağlantısı gir."), 400
+
+    old_name = str(job.get("filename") or job.get("saved_name") or "").strip()
+    folder = get_download_dir(str(job.get("save_dir") or ""))
+    if old_name and job.get("mode") == "file":
+        downloader.refresh_partial_url(folder, old_name, new_url)
+
+    job["url"] = new_url
+    if data.get("referrer") or data.get("referer"):
+        job["referrer"] = str(data.get("referrer") or data.get("referer") or "")[:2000]
+    if data.get("cookies"):
+        job["cookies"] = str(data.get("cookies") or "")[:8000]
+    remember_url_headers(
+        new_url,
+        http_headers_from(
+            str(job.get("referrer") or ""),
+            str(job.get("user_agent") or ""),
+            str(job.get("cookies") or ""),
+            str(job.get("origin") or ""),
+        ),
+    )
+
+    if data.get("auto_resume", True):
+        job["cancel"] = False
+        job["status"] = "queued"
+        job["error"] = None
+        job["speed"] = None
+        job["eta"] = None
+        for key in ("started", "finished", "_auto_clear"):
+            job.pop(key, None)
+        save_jobs()
+        JOB_QUEUE.put(job_id)
+    else:
+        save_jobs()
+    return jsonify(ok=True, job=public_job(job))
 
 
 @app.post("/api/jobs/<job_id>/cancel")
@@ -2353,7 +2575,7 @@ def job_file_path(job: dict) -> Path | None:
     for s in candidates:
         matches = [
             p for p in sorted(folder.glob(glob_escape(s) + ".*"))
-            if p.is_file() and not p.name.endswith((".indirici.part", ".indirici.json", ".part", ".ytdl"))
+            if p.is_file() and not p.name.endswith((".chester.part", ".chester.json", ".indirici.part", ".indirici.json", ".part", ".ytdl"))
         ]
         if matches:
             return matches[0]
@@ -2618,16 +2840,67 @@ def api_open_url():
     return jsonify(ok=True)
 
 
+@app.post("/api/update/install")
+def api_update_install():
+    """GitHub'daki son Windows kurulum dosyasını indirip sessiz kurulum başlatır."""
+    if sys.platform != "win32":
+        return jsonify(error="Otomatik kurulum yalnızca Windows'ta desteklenir."), 400
+    info = check_app_update(force=True)
+    dl_url = str(info.get("download_url") or "")
+    if not info.get("has_update") or not dl_url.lower().endswith(".exe"):
+        return jsonify(error="İndirilebilir yeni bir Windows kurulum (.exe) paketi bulunamadı."), 400
+    target = Path(tempfile.gettempdir()) / f"ChesterSetup-{info.get('latest') or 'latest'}.exe"
+    try:
+        with requests.get(dl_url, stream=True, timeout=(15, 180)) as resp:
+            resp.raise_for_status()
+            with target.open("wb") as handle:
+                for chunk in resp.iter_content(128 * 1024):
+                    if chunk:
+                        handle.write(chunk)
+        subprocess.Popen([str(target), "/SILENT"])
+        if callable(QUIT_CALLBACK):
+            threading.Timer(0.6, QUIT_CALLBACK).start()
+        return jsonify(ok=True, path=str(target))
+    except Exception as exc:  # noqa: BLE001
+        return jsonify(error=f"Güncelleme indirilemedi: {exc}"), 502
+
+
 @app.post("/api/update")
 def api_update():
+    """Hem Python hem de paketlenmiş (.exe) modda yt-dlp motorunu günceller."""
     if FROZEN:
-        return (
-            jsonify(
-                error="Bu sürüm .exe olarak paketlendiği için yt-dlp güncellemesi yapılamaz. "
-                "Projenin yeni sürümünü indirip çalıştır."
-            ),
-            400,
-        )
+        release_url = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
+        tmp_zip = DATA_DIR / "yt-dlp-update.zip"
+        staging = DATA_DIR / "yt_dlp_staging"
+        try:
+            with requests.get(release_url, stream=True, timeout=(15, 120)) as resp:
+                resp.raise_for_status()
+                with tmp_zip.open("wb") as handle:
+                    for chunk in resp.iter_content(128 * 1024):
+                        if chunk:
+                            handle.write(chunk)
+            if staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
+            staging.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(tmp_zip, "r") as zf:
+                members = [m for m in zf.namelist() if m.startswith("yt_dlp/") and ".." not in m]
+                if not members:
+                    raise RuntimeError("Arşivde yt_dlp modülü bulunamadı.")
+                zf.extractall(staging, members)
+            ver_file = staging / "yt_dlp" / "version.py"
+            ver_text = ver_file.read_text(encoding="utf-8", errors="replace") if ver_file.is_file() else ""
+            ver_match = re.search(r"__version__\s*=\s*['\"]([^'\"]+)['\"]", ver_text)
+            new_ver = ver_match.group(1) if ver_match else "latest"
+            if YTDLP_OVERRIDE_DIR.exists():
+                shutil.rmtree(YTDLP_OVERRIDE_DIR, ignore_errors=True)
+            staging.rename(YTDLP_OVERRIDE_DIR)
+            tmp_zip.unlink(missing_ok=True)
+            return jsonify(ok=True, installed=f"yt-dlp-{new_ver}", version=new_ver, restart=True)
+        except Exception as exc:  # noqa: BLE001
+            tmp_zip.unlink(missing_ok=True)
+            shutil.rmtree(staging, ignore_errors=True)
+            return jsonify(error=f"yt-dlp güncellenemedi: {exc}"), 502
+
     try:
         proc = subprocess.run(
             [sys.executable, "-m", "pip", "install", "--upgrade", "yt-dlp"],

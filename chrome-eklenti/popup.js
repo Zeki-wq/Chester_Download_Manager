@@ -137,7 +137,8 @@ async function loadDetectedMedia(tab) {
 
       const tag = document.createElement("span");
       tag.className = "detected-tag";
-      tag.textContent = item.tag || "VIDEO";
+      const sizeStr = item.size > 0 ? ` · ${(item.size / (1024 * 1024)).toFixed(1)} MB` : "";
+      tag.textContent = (item.tag || "VIDEO") + sizeStr;
 
       const name = document.createElement("span");
       name.className = "detected-url";
@@ -168,7 +169,7 @@ async function checkApp() {
   if (found) {
     status.className = "status ok";
     status.textContent = found.data.ffmpeg
-      ? `Bağlı · v${found.data.version || "1.7.0"}`
+      ? `Bağlı · v${found.data.version || "2.0.0"}`
       : "Bağlı · FFmpeg bulunamadı";
     if (openBtn) openBtn.textContent = "Uygulamayı aç";
     return true;

@@ -21,7 +21,7 @@ import java.util.Locale;
 /** Download/Crow (ve eski Download/Indirici) klasöründeki dosyaları listeler. */
 public final class DownloadsRepository {
 
-    private static final String[] FOLDERS = {"Crow", "Indirici"};
+    private static final String[] FOLDERS = {"Chester", "Crow", "Indirici"};
 
     private DownloadsRepository() {
     }
@@ -56,8 +56,8 @@ public final class DownloadsRepository {
                 MediaStore.MediaColumns.MIME_TYPE
         };
         String relative = MediaStore.MediaColumns.RELATIVE_PATH;
-        String selection = "(" + relative + " LIKE ? OR " + relative + " LIKE ?)";
-        String[] args = {"Download/Crow/%", "Download/Indirici/%"};
+        String selection = "(" + relative + " LIKE ? OR " + relative + " LIKE ? OR " + relative + " LIKE ?)";
+        String[] args = {"Download/Chester/%", "Download/Crow/%", "Download/Indirici/%"};
 
         try (Cursor cursor = context.getContentResolver().query(
                 collection, projection, selection, args,

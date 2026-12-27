@@ -42,7 +42,7 @@ def data_dir() -> Path:
 
 
 def log_path() -> Path:
-    return data_dir() / "crow-hata.log"
+    return data_dir() / "chester-hata.log"
 
 
 def port_file_path() -> Path:
@@ -481,6 +481,7 @@ def main() -> None:
                                     focus_window()
 
                             notify.MouseClick += _on_mouse_click
+                            notify.BalloonTipClicked += lambda _s, _e: focus_window()
                             state["notify"] = notify
                             state["tray_ready"] = True
 
@@ -503,11 +504,56 @@ def main() -> None:
 
         window.events.closing += on_closing
 
+        def show_tray_notification(title: str, message: str) -> None:
+            def _do_notify() -> None:
+                notify = state["notify"]
+                form = state["form"]
+                if notify is None or not state["tray_ready"]:
+                    return
+                # Yalnızca pencere gizliyse veya simge durumundaysa balon bildirim göster
+                is_hidden = form is None or not form.Visible or form.WindowState == state["window_state_minimized"]
+                if not is_hidden:
+                    return
+                try:
+                    from System.Windows.Forms import ToolTipIcon
+
+                    notify.ShowBalloonTip(
+                        3200,
+                        str(title or WINDOW_TITLE)[:60],
+                        str(message or "")[:200],
+                        ToolTipIcon.Info,
+                    )
+                except Exception:
+                    pass
+
+            invoke_ui(_do_notify)
+
+        def read_clipboard_text() -> str:
+            holder = {"text": ""}
+            done_evt = threading.Event()
+
+            def _do_clip() -> None:
+                try:
+                    from System.Windows.Forms import Clipboard
+
+                    if Clipboard.ContainsText():
+                        holder["text"] = str(Clipboard.GetText() or "")
+                except Exception:
+                    pass
+                finally:
+                    done_evt.set()
+
+            if invoke_ui(_do_clip):
+                done_evt.wait(timeout=0.35)
+            return holder["text"]
+
         def on_webview_ready() -> None:
             app_module.WINDOW_ALIVE = True
             app_module.FOCUS_CALLBACK = focus_window
             app_module.QUIT_CALLBACK = exit_app
             app_module.PICK_FOLDER_CALLBACK = pick_folder
+            app_module.NOTIFY_CALLBACK = show_tray_notification
+            app_module.CLIPBOARD_READER_CALLBACK = read_clipboard_text
             attach_winforms_tray()
             if TEST_MODE:
                 time.sleep(3.5)

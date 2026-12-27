@@ -79,6 +79,51 @@ public final class DownloadsSection {
         }
     }
 
+    private void share(DownloadItem item) {
+        Intent share = new Intent(Intent.ACTION_SEND);
+        share.setType(item.mime != null ? item.mime : "*/*");
+        share.putExtra(Intent.EXTRA_STREAM, item.uri);
+        share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            activity.startActivity(Intent.createChooser(share, item.name));
+        } catch (Exception e) {
+            Toast.makeText(activity, R.string.downloads_open_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void deleteItem(DownloadItem item) {
+        new android.app.AlertDialog.Builder(activity)
+                .setTitle("Dosyayı sil")
+                .setMessage(item.name + " kalıcı olarak silinsin mi?")
+                .setPositiveButton("Sil", (d, w) -> {
+                    try {
+                        int deleted = activity.getContentResolver().delete(item.uri, null, null);
+                        if (deleted > 0) {
+                            Toast.makeText(activity, "Silindi.", Toast.LENGTH_SHORT).show();
+                            activity.onDownloadsChanged();
+                        } else {
+                            Toast.makeText(activity, "Dosya silinemedi.", Toast.LENGTH_SHORT).show();
+                        }
+                    } catch (Exception e) {
+                        Toast.makeText(activity, "Dosya silinemedi.", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void showItemMenu(DownloadItem item) {
+        String[] actions = {"Aç", "Paylaş", "Sil"};
+        new android.app.AlertDialog.Builder(activity)
+                .setTitle(item.name)
+                .setItems(actions, (d, which) -> {
+                    if (which == 0) open(item);
+                    else if (which == 1) share(item);
+                    else if (which == 2) deleteItem(item);
+                })
+                .show();
+    }
+
     private void openFolder() {
         try {
             activity.startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));
@@ -139,6 +184,10 @@ public final class DownloadsSection {
             View.OnClickListener listener = v -> open(item);
             itemView.setOnClickListener(listener);
             open.setOnClickListener(listener);
+            itemView.setOnLongClickListener(v -> {
+                showItemMenu(item);
+                return true;
+            });
         }
     }
 

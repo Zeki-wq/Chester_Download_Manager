@@ -40,10 +40,10 @@ import kotlin.Unit;
  */
 public final class DownloadEngine {
 
-    private static final String TAG = "CrowEngine";
-    private static final String PROCESS_ID = "crow-download";
+    private static final String TAG = "ChesterEngine";
+    private static final String PROCESS_ID = "chester-download";
     private static final String PREFS = "crow";
-    private static final String FOLDER = "Crow";
+    private static final String FOLDER = "Chester";
 
     public interface InitCallback {
         void onResult(String error);
@@ -78,6 +78,39 @@ public final class DownloadEngine {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Object initLock = new Object();
     private final List<InitCallback> initCallbacks = new ArrayList<>();
+    private final Object queueLock = new Object();
+    private final java.util.ArrayDeque<QueuedTask> taskQueue = new java.util.ArrayDeque<>();
+
+    private static final class QueuedTask {
+        final String url;
+        final boolean audio;
+        final String quality;
+        final String referer;
+        final String origin;
+        final String userAgent;
+        final String customTitle;
+        final ProgressCallback progress;
+        final FinishCallback finish;
+
+        QueuedTask(String url, boolean audio, String quality, String referer, String origin,
+                   String userAgent, String customTitle, ProgressCallback progress, FinishCallback finish) {
+            this.url = url;
+            this.audio = audio;
+            this.quality = quality;
+            this.referer = referer;
+            this.origin = origin;
+            this.userAgent = userAgent;
+            this.customTitle = customTitle;
+            this.progress = progress;
+            this.finish = finish;
+        }
+    }
+
+    public int queuedCount() {
+        synchronized (queueLock) {
+            return taskQueue.size();
+        }
+    }
 
     private volatile boolean initialized = false;
     private volatile boolean initializing = false;
@@ -169,22 +202,31 @@ public final class DownloadEngine {
     public boolean download(String url, boolean audio, String quality,
                             String referer, String origin, String userAgent, String customTitle,
                             ProgressCallback progress, FinishCallback finish) {
-        if (!initialized || downloading) {
+        if (!initialized) {
             return false;
         }
-        downloading = true;
+        QueuedTask task = new QueuedTask(
+                url, audio, quality, referer, origin, userAgent, customTitle, progress, finish);
+        synchronized (queueLock) {
+            if (downloading) {
+                taskQueue.addLast(task);
+                return true;
+            }
+            downloading = true;
+        }
+        startTask(task);
+        return true;
+    }
 
+    private void startTask(QueuedTask task) {
         File base = appContext.getExternalFilesDir(null);
         if (base == null) {
             base = appContext.getFilesDir();
         }
         final File work = new File(base, "is");
         if (!work.exists() && !work.mkdirs()) {
-            downloading = false;
-            if (finish != null) {
-                post(() -> finish.onFinish(new ArrayList<>(), "Geçici klasör oluşturulamadı."));
-            }
-            return false;
+            finishAndDrain(task, new ArrayList<>(), "Geçici klasör oluşturulamadı.");
+            return;
         }
 
         // Eski yarım kalmış geçici dosyaları temizle (depolama birikmesini önle)
@@ -201,20 +243,26 @@ public final class DownloadEngine {
 
         final Set<String> before = new HashSet<>(Arrays.asList(names(work)));
         final long startedAt = System.currentTimeMillis();
+        DownloadForegroundService.start(appContext,
+                !TextUtils.isEmpty(task.customTitle) ? task.customTitle : "İndiriliyor…");
 
         new Thread(() -> {
             String error = null;
             List<String> saved = new ArrayList<>();
             try {
                 YoutubeDLRequest request = buildRequest(
-                        url, audio, quality, referer, origin, userAgent, customTitle, work);
+                        task.url, task.audio, task.quality, task.referer, task.origin,
+                        task.userAgent, task.customTitle, work);
                 YoutubeDLResponse response = YoutubeDL.getInstance().execute(
                         request, PROCESS_ID, (value, eta, line) -> {
                             final int percent = value == null
                                     ? 0 : Math.max(0, Math.min(100, Math.round(value)));
                             final String text = line == null ? "" : line.trim();
-                            if (progress != null) {
-                                post(() -> progress.onProgress(percent, text));
+                            DownloadForegroundService.update(
+                                    appContext, percent,
+                                    percent > 0 ? "%" + percent + " indiriliyor…" : "İndiriliyor…");
+                            if (task.progress != null) {
+                                post(() -> task.progress.onProgress(percent, text));
                             }
                             return Unit.INSTANCE;
                         });
@@ -224,15 +272,27 @@ public final class DownloadEngine {
                 Log.e(TAG, "indirme hatası", t);
                 error = friendly(t);
             }
+            finishAndDrain(task, saved, error);
+        }, "chester-download").start();
+    }
 
-            downloading = false;
-            final String err = error;
-            final List<String> files = saved;
-            if (finish != null) {
-                post(() -> finish.onFinish(files, err));
+    private void finishAndDrain(QueuedTask task, List<String> files, String err) {
+        QueuedTask next;
+        synchronized (queueLock) {
+            next = taskQueue.pollFirst();
+            if (next == null) {
+                downloading = false;
             }
-        }, "crow-download").start();
-        return true;
+        }
+        if (next == null) {
+            DownloadForegroundService.stop(appContext);
+        }
+        if (task.finish != null) {
+            post(() -> task.finish.onFinish(files, err));
+        }
+        if (next != null) {
+            startTask(next);
+        }
     }
 
     public void cancel() {

@@ -54,7 +54,7 @@ if exist "%ISCC%" (
     if errorlevel 1 (
         echo Kurulum dosyasi olusturulamadi.
     ) else (
-        echo Kurulum hazir: kurulum\ChesterDownloadManager-Setup-1.7.0.exe
+        echo Kurulum hazir: kurulum\ChesterDownloadManager-Setup-2.0.0.exe
     )
 ) else (
     echo.

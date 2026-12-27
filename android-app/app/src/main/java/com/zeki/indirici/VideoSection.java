@@ -176,9 +176,6 @@ public final class VideoSection {
     }
 
     private void startDownload() {
-        if (engine.isDownloading()) {
-            return;
-        }
         if (!ready) {
             toast(activity.getString(R.string.preparing));
             return;
@@ -204,10 +201,13 @@ public final class VideoSection {
                 .putString(audio ? "default_quality_audio" : "default_quality_video", quality)
                 .apply();
 
-        setBusy(true);
-        tvLast.setText("");
-        tvStatus.setTextColor(ContextCompat.getColor(activity, R.color.text_dim));
-        tvStatus.setText("Başlatılıyor…");
+        final boolean wasBusy = engine.isDownloading();
+        if (!wasBusy) {
+            setBusy(true);
+            tvLast.setText("");
+            tvStatus.setTextColor(ContextCompat.getColor(activity, R.color.text_dim));
+            tvStatus.setText("Başlatılıyor…");
+        }
 
         boolean sameContext = url.equals(pendingUrl);
         String ref = sameContext ? pendingReferer : null;
@@ -221,6 +221,7 @@ public final class VideoSection {
                     if (activity.isFinishing() || activity.isDestroyed()) {
                         return;
                     }
+                    setBusy(true);
                     progress.setProgress(percent);
                     if (!text.isEmpty()) {
                         tvStatus.setText(DownloadEngine.shorten(text, 120));
@@ -232,7 +233,9 @@ public final class VideoSection {
                     if (activity.isFinishing() || activity.isDestroyed()) {
                         return;
                     }
-                    setBusy(false);
+                    if (engine.queuedCount() == 0 && !engine.isDownloading()) {
+                        setBusy(false);
+                    }
                     if (error != null) {
                         tvStatus.setTextColor(ContextCompat.getColor(activity, R.color.danger));
                         tvStatus.setText(error);
@@ -252,6 +255,8 @@ public final class VideoSection {
         if (!started) {
             setBusy(false);
             toast(activity.getString(R.string.preparing));
+        } else if (wasBusy) {
+            toast("Kuyruğa eklendi (sırada: " + engine.queuedCount() + ")");
         }
     }
 

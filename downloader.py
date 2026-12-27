@@ -23,8 +23,10 @@ CHUNK = 64 * 1024
 THROTTLE_CHUNK = 16 * 1024
 TIMEOUT = (15, 75)
 MAX_RETRIES = 3
-PART_SUFFIX = ".indirici.part"
-META_SUFFIX = ".indirici.json"
+PART_SUFFIX = ".chester.part"
+META_SUFFIX = ".chester.json"
+LEGACY_PART_SUFFIX = ".indirici.part"
+LEGACY_META_SUFFIX = ".indirici.json"
 
 _RATE_LOCK = threading.Lock()
 _RATE_BPS = 0.0  # 0 = sınırsız
@@ -83,17 +85,36 @@ def _throttle(nbytes: int, is_stopped) -> None:
 
 
 def remove_partials(folder: Path, name: str) -> bool:
-    """Yarım kalmış .indirici.part ve .indirici.json dosyalarını temizler."""
+    """Yarım kalmış .part ve .json dosyalarını temizler."""
     if not name:
         return False
     removed = False
     base = folder / name
-    part, meta = _part_paths(base)
-    for item in (part, meta):
+    for suffix in (PART_SUFFIX, META_SUFFIX, LEGACY_PART_SUFFIX, LEGACY_META_SUFFIX):
+        item = base.with_name(base.name + suffix)
         if item.exists():
             item.unlink(missing_ok=True)
             removed = True
     return removed
+
+
+def refresh_partial_url(folder: Path, name: str, new_url: str) -> bool:
+    """Süresi dolmuş indirme bağlantısını mevcut .part ilerlemesini koruyarak günceller."""
+    if not name or not new_url:
+        return False
+    base = folder / name
+    _, meta_path = _part_paths(base)
+    meta = _read_meta(meta_path)
+    if not isinstance(meta, dict):
+        return False
+    meta["url"] = new_url
+    meta["final_url"] = new_url
+    meta["etag"] = ""
+    meta["last_modified"] = ""
+    meta["url_refreshed"] = True
+    meta["updated"] = time.time()
+    _write_meta(meta_path, meta)
+    return True
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -233,6 +254,10 @@ def auto_segments(size: int) -> int:
 
 
 def _part_paths(target: Path) -> tuple[Path, Path]:
+    legacy_part = target.with_name(target.name + LEGACY_PART_SUFFIX)
+    legacy_meta = target.with_name(target.name + LEGACY_META_SUFFIX)
+    if legacy_part.exists() or legacy_meta.exists():
+        return legacy_part, legacy_meta
     return (
         target.with_name(target.name + PART_SUFFIX),
         target.with_name(target.name + META_SUFFIX),
@@ -259,14 +284,15 @@ def _write_meta(path: Path, data: dict) -> None:
 def _meta_matches(meta: dict | None, url: str, size: int, etag: str, modified: str) -> bool:
     if not isinstance(meta, dict):
         return False
-    if meta.get("url") != url:
+    if not meta.get("url_refreshed") and meta.get("url") != url:
         return False
-    if size and int(meta.get("size") or 0) != int(size):
+    if size and int(meta.get("size") or 0) and int(meta.get("size") or 0) != int(size):
         return False
-    if etag and meta.get("etag") and meta.get("etag") != etag:
-        return False
-    if modified and meta.get("last_modified") and meta.get("last_modified") != modified:
-        return False
+    if not meta.get("url_refreshed"):
+        if etag and meta.get("etag") and meta.get("etag") != etag:
+            return False
+        if modified and meta.get("last_modified") and meta.get("last_modified") != modified:
+            return False
     return True
 
 

@@ -7,7 +7,7 @@
 <meta name="description" content="Chester Download Manager">
 <script>
   try {
-    var savedTheme = localStorage.getItem("crow-theme") || localStorage.getItem("indirici-theme");
+    var savedTheme = localStorage.getItem("chester-theme") || localStorage.getItem("crow-theme") || localStorage.getItem("indirici-theme");
     if (savedTheme === "light" || savedTheme === "dark") {
       document.documentElement.dataset.theme = savedTheme;
     } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
@@ -29,33 +29,40 @@
         </span>
         <span class="brand-text">
           <span class="brand-name">Chester</span>
-          <span class="brand-sub">İndirme Yöneticisi</span>
+          <span class="brand-sub" data-i18n="brandSub">İndirme Yöneticisi</span>
         </span>
       </button>
-      <span class="version-badge" id="versionBadge">v1.7.0</span>
+      <span class="version-badge" id="versionBadge">v2.0.0</span>
     </div>
 
     <div class="sidebar-group">
-      <span class="sidebar-label" data-i18n-group="status">İndirmeler</span>
+      <span class="sidebar-label" data-i18n="groupDownloads">İndirmeler</span>
       <nav class="sidebar-nav" aria-label="İndirme durumu">
         <button type="button" class="sidebtn active" data-cat="all">
           <span class="sidebtn-main">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/></svg>
-            <span>Tümü</span>
+            <span data-i18n="catAll">Tümü</span>
           </span>
           <span class="sidecount" id="catCountAll">0</span>
         </button>
         <button type="button" class="sidebtn" data-cat="active">
           <span class="sidebtn-main">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/></svg>
-            <span>İndiriliyor</span>
+            <span data-i18n="catActive">İndiriliyor</span>
           </span>
-          <span class="sidecount" id="catCountActive">0</span>
+          <span class="sidecount accent" id="catCountActive">0</span>
+        </button>
+        <button type="button" class="sidebtn" data-cat="paused">
+          <span class="sidebtn-main">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+            <span data-i18n="catPaused">Duraklatıldı</span>
+          </span>
+          <span class="sidecount" id="catCountPaused">0</span>
         </button>
         <button type="button" class="sidebtn" data-cat="done">
           <span class="sidebtn-main">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-            <span>Tamamlanan</span>
+            <span data-i18n="catDone">Tamamlanan</span>
           </span>
           <span class="sidecount" id="catCountDone">0</span>
         </button>
@@ -63,54 +70,54 @@
     </div>
 
     <div class="sidebar-group">
-      <span class="sidebar-label" data-i18n-group="types">Kategoriler</span>
+      <span class="sidebar-label" data-i18n="groupCategories">Kategoriler</span>
       <nav class="sidebar-nav" aria-label="Dosya türleri">
         <button type="button" class="sidebtn" data-cat="video">
           <span class="sidebtn-main">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/></svg>
-            <span>Video</span>
+            <span data-i18n="catVideo">Video</span>
           </span>
           <span class="sidecount" id="catCountVideo">0</span>
         </button>
         <button type="button" class="sidebtn" data-cat="audio">
           <span class="sidebtn-main">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-            <span>Müzik</span>
+            <span data-i18n="catAudio">Müzik</span>
           </span>
           <span class="sidecount" id="catCountAudio">0</span>
         </button>
         <button type="button" class="sidebtn" data-cat="program">
           <span class="sidebtn-main">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>
-            <span>Programlar</span>
+            <span data-i18n="catProgram">Programlar</span>
           </span>
           <span class="sidecount" id="catCountProgram">0</span>
         </button>
         <button type="button" class="sidebtn" data-cat="archive">
           <span class="sidebtn-main">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/><rect x="1" y="3" width="22" height="5" rx="1"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
-            <span>Arşivler</span>
+            <span data-i18n="catArchive">Arşivler</span>
           </span>
           <span class="sidecount" id="catCountArchive">0</span>
         </button>
         <button type="button" class="sidebtn" data-cat="document">
           <span class="sidebtn-main">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
-            <span>Belgeler</span>
+            <span data-i18n="catDocument">Belgeler</span>
           </span>
           <span class="sidecount" id="catCountDocument">0</span>
         </button>
         <button type="button" class="sidebtn" data-cat="image">
           <span class="sidebtn-main">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-            <span>Görseller</span>
+            <span data-i18n="catImage">Görseller</span>
           </span>
           <span class="sidecount" id="catCountImage">0</span>
         </button>
         <button type="button" class="sidebtn" data-cat="other">
           <span class="sidebtn-main">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
-            <span>Diğer</span>
+            <span data-i18n="catOther">Diğer</span>
           </span>
           <span class="sidecount" id="catCountOther">0</span>
         </button>
@@ -118,18 +125,18 @@
     </div>
 
     <div class="sidebar-group">
-      <span class="sidebar-label">Araçlar</span>
+      <span class="sidebar-label" data-i18n="groupTools">Araçlar</span>
       <nav class="sidebar-nav" aria-label="Araçlar">
         <button type="button" class="sidebtn navlink" data-view="video">
           <span class="sidebtn-main">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="M21 21l-4.3-4.3"/></svg>
-            <span>Video &amp; Müzik</span>
+            <span data-i18n="toolVideo">Video &amp; Müzik</span>
           </span>
         </button>
         <button type="button" class="sidebtn navlink" data-view="extension">
           <span class="sidebtn-main">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/></svg>
-            <span>Chrome Eklentisi</span>
+            <span data-i18n="toolExtension">Chrome Eklentisi</span>
           </span>
         </button>
       </nav>
@@ -138,17 +145,17 @@
     <div class="sidebar-foot">
       <div class="speed-card" aria-live="polite">
         <div class="speed-top">
-          <span class="speed-label">Anlık hız</span>
+          <span class="speed-label" data-i18n="speedLabel">Anlık hız</span>
           <strong class="speed-val" id="totalSpeed">0 B/sn</strong>
         </div>
-        <svg id="speedSpark" class="speed-spark" viewBox="0 0 180 26" preserveAspectRatio="none" aria-hidden="true">
-          <polygon id="speedSparkArea" points="0,26 180,26"></polygon>
-          <polyline id="speedSparkLine" points="0,25 180,25"></polyline>
+        <svg id="speedSpark" class="speed-spark" viewBox="0 0 180 28" preserveAspectRatio="none" aria-hidden="true">
+          <polygon id="speedSparkArea" points="0,28 180,28"></polygon>
+          <polyline id="speedSparkLine" points="0,27 180,27"></polyline>
         </svg>
         <label class="speed-limit-row">
-          <span id="speedLimitLabel">Hız sınırı</span>
+          <span id="speedLimitLabel" data-i18n="speedLimitLabel">Hız sınırı</span>
           <select id="speedLimitSelect" aria-label="Hız sınırı">
-            <option value="0">Sınırsız</option>
+            <option value="0" data-i18n="unlimited">Sınırsız</option>
             <option value="512">512 KB/sn</option>
             <option value="1024">1 MB/sn</option>
             <option value="2048">2 MB/sn</option>
@@ -159,7 +166,8 @@
         </label>
       </div>
 
-      <div id="queueDoneBadge" class="queue-done-badge" hidden></div>
+      <button type="button" id="scheduleBadge" class="queue-done-badge clickable" hidden></button>
+      <button type="button" id="queueDoneBadge" class="queue-done-badge clickable" hidden></button>
 
       <button type="button" class="update-banner" id="updateBanner" hidden title="Uygulama güncellemesi mevcut">
         <span class="update-dot" aria-hidden="true"></span>
@@ -178,11 +186,11 @@
         </button>
         <button type="button" class="btn ghost small" id="sidebarOpenFolder" title="İndirme klasörünü aç">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-          <span>Klasör</span>
+          <span data-i18n="folderBtn">Klasör</span>
         </button>
         <button type="button" class="btn ghost small" id="settingsBtn" title="Ayarlar">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.6 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.6a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v0a1.7 1.7 0 0 0 .6 1 1.7 1.7 0 0 0 1.1.4H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.6z"/></svg>
-          <span>Ayarlar</span>
+          <span data-i18n="settingsBtn">Ayarlar</span>
         </button>
       </div>
     </div>
@@ -192,16 +200,75 @@
   <main class="main-area" role="main">
     <!-- --------------------------- İNDİRME YÖNETİCİSİ --------------------------- -->
     <section class="view" data-view-panel="manager" aria-labelledby="managerTitle">
-      <header class="view-head compact-head">
+      <header class="view-head command-head">
         <div class="head-title">
-          <h1 id="managerTitle">İndirmeler</h1>
+          <h1 id="managerTitle" data-i18n="managerTitle">İndirmeler</h1>
           <p class="sub" id="managerSummary">Tüm indirmelerin tek yerde</p>
         </div>
         <div class="head-right-group">
-          <button type="button" class="btn ghost small" id="openBatchBtn" title="Birden fazla bağlantıyı tek seferde ekle">+ Toplu indirme</button>
+          <button type="button" class="btn primary small" id="newDownloadBtn" title="Yeni indirme ekle (Ctrl+N)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            <span data-i18n="newDownloadBtn">Yeni indirme</span>
+          </button>
+          <button type="button" class="btn ghost small" id="openBatchBtn" title="Birden fazla bağlantıyı tek seferde ekle">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+            <span data-i18n="batchBtn">Toplu indir</span>
+          </button>
+          <button type="button" class="btn ghost small" id="schedulerBtn" title="İndirme zamanlayıcısı">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span data-i18n="schedulerBtn">Zamanlayıcı</span>
+          </button>
+          <button type="button" class="btn ghost small" id="clipboardToggleBtn" title="Kopyalanan indirme bağlantılarını otomatik algıla" aria-pressed="false">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
+            <span data-i18n="clipboardBtn">Pano izle</span>
+          </button>
         </div>
       </header>
 
+      <!-- Telemetri Özet Kartları -->
+      <section class="kpi-strip" aria-label="Özet istatistikler">
+        <div class="kpi-card">
+          <span class="kpi-label" data-i18n="kpiActive">Aktif indirme</span>
+          <div class="kpi-value-row">
+            <strong id="kpiActiveVal">0</strong>
+            <span class="kpi-sub" id="kpiMaxConc">maks. 2</span>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label" data-i18n="kpiSpeed">Anlık hız</span>
+          <div class="kpi-value-row">
+            <strong id="kpiSpeedVal" class="accent-text">0 B/sn</strong>
+            <span class="kpi-sub" id="kpiLimitTag">sınırsız</span>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label" data-i18n="kpiCompleted">Tamamlanan</span>
+          <div class="kpi-value-row">
+            <strong id="kpiDoneVal">0</strong>
+            <span class="kpi-sub" id="kpiDoneSize">0 B</span>
+          </div>
+        </div>
+        <button type="button" class="kpi-card kpi-clickable" id="kpiFolderCard" title="İndirme klasörünü aç">
+          <span class="kpi-label" data-i18n="kpiFolder">Kayıt klasörü</span>
+          <div class="kpi-value-row">
+            <strong id="kpiFolderVal" class="kpi-path">…</strong>
+          </div>
+        </button>
+      </section>
+
+      <!-- Pano İzleyici Algılama Çubuğu -->
+      <div id="clipboardBanner" class="clipboard-banner" hidden role="status">
+        <div class="clipboard-banner-main">
+          <span class="badge">Pano</span>
+          <span id="clipboardBannerUrl" class="clipboard-url"></span>
+        </div>
+        <div class="clipboard-banner-actions">
+          <button type="button" class="btn primary small" id="clipboardDownloadBtn" data-i18n="downloadBtn">İndir</button>
+          <button type="button" class="btn ghost small" id="clipboardDismissBtn" data-i18n="dismissBtn">Yoksay</button>
+        </div>
+      </div>
+
+      <!-- Hızlı Bağlantı Çubuğu -->
       <section class="link-panel" aria-labelledby="linkPanelTitle">
         <h2 id="linkPanelTitle" class="visually-hidden">Yeni indirme bağlantısı</h2>
         <form id="linkForm" class="link-form" autocomplete="off" novalidate>
@@ -210,30 +277,30 @@
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.1 0l2.4-2.4a5 5 0 0 0-7.1-7.1L11 4.9"/><path d="M14 11a5 5 0 0 0-7.1 0l-2.4 2.4a5 5 0 0 0 7.1 7.1L13 19.1"/></svg>
             </span>
             <input id="linkUrl" type="text" spellcheck="false" inputmode="url"
-                   placeholder="Bağlantıyı buraya yapıştır (https://...)"
+                   placeholder="Dosya veya video bağlantısını yapıştır ya da pencereye sürükle (https://...)"
                    aria-label="İndirilecek dosya bağlantısı">
             <button type="button" class="btn ghost" id="linkPasteBtn" title="Panodan yapıştır">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
-              <span>Yapıştır</span>
+              <span data-i18n="pasteBtn">Yapıştır</span>
             </button>
-            <button type="button" class="btn ghost" id="linkProbe" title="Dosya adı ve boyutunu kontrol et">Kontrol et</button>
+            <button type="button" class="btn ghost" id="linkProbe" title="Dosya adı ve boyutunu kontrol et" data-i18n="probeBtn">Kontrol et</button>
             <button type="submit" class="btn primary" id="linkStart">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/></svg>
-              <span>İndir</span>
+              <span data-i18n="downloadBtn">İndir</span>
             </button>
           </div>
 
           <div id="fileInfo" class="file-info" hidden></div>
 
           <details class="link-advanced">
-            <summary>Kayıt seçenekleri</summary>
+            <summary data-i18n="saveOptions">Kayıt seçenekleri</summary>
             <div class="link-fields">
               <label>
-                <span>Farklı kaydet <em>(isteğe bağlı)</em></span>
+                <span data-i18n="saveAsLabel">Farklı kaydet <em>(isteğe bağlı)</em></span>
                 <input id="linkName" type="text" spellcheck="false" placeholder="Dosyanın kendi adı kullanılır">
               </label>
               <label>
-                <span>Bağlantı sayısı</span>
+                <span data-i18n="connectionsLabel">Bağlantı sayısı</span>
                 <select id="linkSegments">
                   <option value="0" selected>Otomatik</option>
                   <option value="1">1 bağlantı (tek akış)</option>
@@ -244,10 +311,10 @@
                 </select>
               </label>
               <label>
-                <span>Klasör <em>(isteğe bağlı)</em></span>
+                <span data-i18n="folderLabel">Klasör <em>(isteğe bağlı)</em></span>
                 <div class="dir-row">
                   <input id="linkDir" type="text" spellcheck="false" placeholder="Ayarlardaki klasör kullanılır">
-                  <button type="button" class="btn ghost small" id="linkPickDir">Gözat…</button>
+                  <button type="button" class="btn ghost small" id="linkPickDir" data-i18n="browseBtn">Gözat…</button>
                 </div>
               </label>
               <label>
@@ -259,6 +326,7 @@
         </form>
       </section>
 
+      <!-- İndirme Listesi Paneli -->
       <section class="jobs-panel" aria-labelledby="jobsHeading">
         <div class="jobs-top">
           <div class="jobs-title-row">
@@ -268,22 +336,32 @@
           <div class="jobs-controls">
             <input id="jobsSearch" class="jobs-search" type="search" placeholder="İndirmelerde ara…" aria-label="İndirmelerde ara">
             <select id="jobsSort" class="jobs-sort" aria-label="Sıralama">
-              <option value="newest">En yeni</option>
-              <option value="oldest">En eski</option>
-              <option value="name">Ada göre</option>
-              <option value="size">Boyuta göre</option>
-              <option value="status">Duruma göre</option>
+              <option value="newest" data-i18n="sortNewest">En yeni</option>
+              <option value="oldest" data-i18n="sortOldest">En eski</option>
+              <option value="name" data-i18n="sortName">Ada göre</option>
+              <option value="size" data-i18n="sortSize">Boyuta göre</option>
+              <option value="status" data-i18n="sortStatus">Duruma göre</option>
             </select>
           </div>
         </div>
         <div class="jobs-toolbar">
-          <button type="button" class="btn ghost small" id="pauseAllBtn" title="Tüm aktif indirmeleri durdur">Tümünü durdur</button>
-          <button type="button" class="btn ghost small" id="resumeAllBtn" title="Durdurulan indirmeleri sürdür">Tümünü sürdür</button>
-          <button type="button" class="btn ghost small" id="clearJobs">Tamamlananları temizle</button>
-          <button type="button" class="btn ghost small" id="openFolder" title="İndirme klasörünü aç">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-            <span>Klasörü aç</span>
+          <button type="button" class="btn ghost small" id="pauseAllBtn" title="Tüm aktif indirmeleri durdur">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+            <span data-i18n="pauseAllBtn">Tümünü durdur</span>
           </button>
+          <button type="button" class="btn ghost small" id="resumeAllBtn" title="Durdurulan indirmeleri sürdür">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            <span data-i18n="resumeAllBtn">Tümünü sürdür</span>
+          </button>
+          <button type="button" class="btn ghost small" id="clearJobs">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+            <span data-i18n="clearJobsBtn">Tamamlananları temizle</span>
+          </button>
+          <button type="button" class="btn ghost small" id="openFolder" title="İndirme klasörünü aç">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span data-i18n="openFolderBtn">Klasörü aç</span>
+          </button>
+          <span class="toolbar-hint muted" data-i18n="rightClickHint">İpucu: Ayrıntılar için çift tıkla, menü için sağ tıkla</span>
         </div>
         <div id="jobs" class="jobs" role="list" aria-label="İndirme listesi"></div>
         <div id="jobsEmpty" class="empty-state" role="status">
@@ -291,10 +369,10 @@
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/></svg>
           </span>
           <strong id="jobsEmptyTitle">Henüz indirme yok</strong>
-          <p id="jobsEmptyText">Yukarıdaki alana bir bağlantı yapıştır ya da video araması yap.</p>
+          <p id="jobsEmptyText">Yukarıdaki alana bir bağlantı yapıştır, pencereye sürükle-bırak yap ya da video araması başlat.</p>
           <div class="empty-actions">
-            <button type="button" class="btn primary small" id="emptyFocusLink">Bağlantı yapıştır</button>
-            <button type="button" class="btn ghost small" data-view="video">Video ara</button>
+            <button type="button" class="btn primary small" id="emptyFocusLink" data-i18n="pasteLinkAction">Bağlantı yapıştır</button>
+            <button type="button" class="btn ghost small" data-view="video" data-i18n="searchVideoAction">Video ara</button>
           </div>
         </div>
       </section>
@@ -304,8 +382,8 @@
     <section class="view" data-view-panel="video" aria-labelledby="videoTitle" hidden>
       <header class="view-head video-head">
         <div class="head-title">
-          <h1 id="videoTitle">Video &amp; Müzik</h1>
-          <p class="sub">Bağlantıyı yapıştır ya da aramak istediğin videoyu yaz.</p>
+          <h1 id="videoTitle" data-i18n="videoTitle">Video &amp; Müzik</h1>
+          <p class="sub" data-i18n="videoSub">Bağlantıyı yapıştır ya da aramak istediğin videoyu yaz.</p>
         </div>
 
         <form id="searchForm" class="searchbar" autocomplete="off" role="search" aria-label="Video veya müzik ara">
@@ -318,46 +396,46 @@
                  autocapitalize="off" autocorrect="off">
           <button type="button" class="btn ghost" id="pasteBtn" title="Panodan yapıştır">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
-            <span>Yapıştır</span>
+            <span data-i18n="pasteBtn">Yapıştır</span>
           </button>
           <button type="submit" class="btn primary" id="goBtn">
-            <span class="btn-text">Ara</span>
+            <span class="btn-text" data-i18n="searchBtn">Ara</span>
             <span class="btn-loader" aria-hidden="true"><svg class="spinner" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9" stroke-opacity="0.25"/><path d="M12 3a9 9 0 0 1 9 9" stroke-linecap="round"/></svg></span>
           </button>
         </form>
 
         <div class="site-chips" aria-label="Desteklenen siteler">
-          <span>YouTube</span><span>Instagram</span><span>TikTok</span><span>X</span><span>SoundCloud</span><span>Vimeo</span><span>Facebook</span><span>Pinterest</span><span>+ daha fazlası</span>
+          <span>YouTube</span><span>Instagram</span><span>TikTok</span><span>X</span><span>Twitch</span><span>Kick</span><span>SoundCloud</span><span>Vimeo</span><span>Facebook</span><span>Reddit</span><span>+1000 site</span>
         </div>
       </header>
 
       <section id="videoIntro" class="intro-grid" aria-label="Nasıl çalışır">
         <div class="intro-card">
           <span class="intro-num">1</span>
-          <b>Bağlantıyı yapıştır</b>
-          <p>Videoyu açtığın sitenin adresini kopyalayıp yukarıdaki alana yapıştır.</p>
+          <b data-i18n="step1Title">Bağlantıyı yapıştır</b>
+          <p data-i18n="step1Desc">Videoyu açtığın sitenin adresini kopyalayıp yukarıdaki alana yapıştır veya Chrome eklentisiyle tek tıkla gönder.</p>
         </div>
         <div class="intro-card">
           <span class="intro-num">2</span>
-          <b>Önizle ve seç</b>
-          <p>Videoyu burada izleyebilir, kaliteyi ve formatı kendine göre seçebilirsin.</p>
+          <b data-i18n="step2Title">Önizle ve seç</b>
+          <p data-i18n="step2Desc">Videoyu yerleşik oynatıcıda (HLS dahil) izleyebilir, 8K'ya kadar çözünürlük veya MP3/FLAC seçebilirsin.</p>
         </div>
         <div class="intro-card">
           <span class="intro-num">3</span>
-          <b>İndir</b>
-          <p>Tek tıkla MP4 video veya MP3 ses olarak indir. İndirmeleri İndirilenler sayfasından takip et.</p>
+          <b data-i18n="step3Title">İndir</b>
+          <p data-i18n="step3Desc">Tek tıkla indir, çoklu kuyruğu ve hızı İndirmeler bölümünden anlık takip et.</p>
         </div>
       </section>
 
       <section id="playerPanel" class="panel player-panel" hidden aria-labelledby="playerHeading">
         <div class="panel-head">
           <div class="panel-heading">
-            <h2 id="playerHeading">Önizleme</h2>
+            <h2 id="playerHeading" data-i18n="previewHeading">Önizleme</h2>
           </div>
           <div class="player-head-actions">
             <div class="segmented" id="playerModeSwitch" role="group" aria-label="Önizleme türü">
-              <button type="button" data-mode="video" class="active" aria-pressed="true">Video</button>
-              <button type="button" data-mode="audio" aria-pressed="false">Ses</button>
+              <button type="button" data-mode="video" class="active" aria-pressed="true" data-i18n="catVideo">Video</button>
+              <button type="button" data-mode="audio" aria-pressed="false" data-i18n="audioTab">Ses</button>
             </div>
             <button type="button" class="icon-btn" id="playerClose" aria-label="Önizlemeyi kapat" title="Kapat">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -379,7 +457,7 @@
               <img id="playerPoster" alt="">
               <button type="button" class="play-cta" id="playerPlay" aria-label="Önizlemeyi oynat">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.1v13.8c0 .8.9 1.3 1.6.9l10.7-6.9c.6-.4.6-1.4 0-1.8L9.6 4.2C8.9 3.8 8 4.3 8 5.1z"/></svg>
-                <span>Önizle</span>
+                <span data-i18n="previewHeading">Önizle</span>
               </button>
               <div class="player-loading" id="playerStatus" hidden>
                 <span class="spinner"></span>
@@ -393,7 +471,7 @@
             <p class="player-meta" id="playerMediaMeta">Bir video seçtiğinde burada oynatılır.</p>
 
             <div class="player-field" id="playerQualityField">
-              <span class="field-label">Önizleme kalitesi</span>
+              <span class="field-label" data-i18n="previewQuality">Önizleme kalitesi</span>
               <div class="chips" id="playerQualities"></div>
             </div>
 
@@ -402,13 +480,13 @@
             <div class="player-actions">
               <button type="button" class="btn primary wide" id="playerDownloadVideo" disabled>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                <span>Video indir</span>
+                <span data-i18n="downloadVideoBtn">Video indir</span>
               </button>
               <button type="button" class="btn ghost wide" id="playerDownloadAudio" disabled>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-                <span>MP3 olarak indir</span>
+                <span data-i18n="downloadMp3Btn">MP3 olarak indir</span>
               </button>
-              <button type="button" class="btn ghost small wide" id="playerAdvanced" disabled>Tüm indirme seçenekleri</button>
+              <button type="button" class="btn ghost small wide" id="playerAdvanced" disabled data-i18n="allDownloadOptions">Tüm indirme seçenekleri</button>
             </div>
           </aside>
         </div>
@@ -419,12 +497,12 @@
           <div class="panel-heading">
             <h2 id="resultsTitle">Sonuçlar</h2>
           </div>
-          <button type="button" class="btn ghost small" id="clearResults">Temizle</button>
+          <button type="button" class="btn ghost small" id="clearResults" data-i18n="clearBtn">Temizle</button>
         </div>
         <div id="results" class="grid" role="list" aria-label="Video listesi"></div>
         <div id="resultsEmpty" class="empty-state compact" hidden>
-          <strong>Sonuç bulunamadı</strong>
-          <p>Farklı bir kelimeyle aramayı dene ya da doğrudan bağlantı yapıştır.</p>
+          <strong data-i18n="noResultsTitle">Sonuç bulunamadı</strong>
+          <p data-i18n="noResultsDesc">Farklı bir kelimeyle aramayı dene ya da doğrudan bağlantı yapıştır.</p>
         </div>
       </section>
     </section>
@@ -433,8 +511,8 @@
     <section class="view" data-view-panel="extension" aria-labelledby="extensionTitle" hidden>
       <header class="view-head">
         <div class="head-title">
-          <h1 id="extensionTitle">Chrome Eklentisi</h1>
-          <p class="sub">Tarayıcıdan başlattığın indirmeleri Chester'a aktarır, sayfadaki videoları yakalar.</p>
+          <h1 id="extensionTitle" data-i18n="toolExtension">Chrome Eklentisi</h1>
+          <p class="sub" data-i18n="extSub">Tarayıcı indirmelerini IDM gibi otomatik devralır, sayfadaki videoları tek tıkla yakalar.</p>
         </div>
       </header>
 
@@ -442,42 +520,42 @@
         <section class="panel ext-main" aria-labelledby="extSetupTitle">
           <div class="panel-head">
             <div class="panel-heading">
-              <h2 id="extSetupTitle">Kurulum</h2>
+              <h2 id="extSetupTitle" data-i18n="extSetupTitle">Kurulum</h2>
             </div>
             <span class="badge" id="extBadge">Kontrol ediliyor…</span>
           </div>
 
           <ol class="steps">
-            <li><span>1</span><div><b>Eklenti klasörünü aç</b><p>Aşağıdaki düğme, uygulamayla birlikte gelen eklenti klasörünü açar.</p></div></li>
-            <li><span>2</span><div><b>Chrome'da <code>chrome://extensions</code> adresini aç</b><p>Yeni bir sekmede bu adresi yaz.</p></div></li>
-            <li><span>3</span><div><b>Geliştirici modunu aç</b><p>Sayfanın sağ üstündeki “Geliştirici modu” anahtarını etkinleştir.</p></div></li>
-            <li><span>4</span><div><b>“Paketlenmemiş öğe yükle”ye bas</b><p>Açılan pencerede 1. adımda açtığın klasörü seç. Hepsi bu kadar.</p></div></li>
+            <li><span>1</span><div><b data-i18n="extStep1T">Eklenti klasörünü aç</b><p data-i18n="extStep1D">Aşağıdaki düğme, uygulamayla birlikte gelen güncel eklenti klasörünü açar.</p></div></li>
+            <li><span>2</span><div><b data-i18n="extStep2T">Chrome'da <code>chrome://extensions</code> adresini aç</b><p data-i18n="extStep2D">Yeni bir sekmede bu adresi yaz.</p></div></li>
+            <li><span>3</span><div><b data-i18n="extStep3T">Geliştirici modunu aç</b><p data-i18n="extStep3D">Sayfanın sağ üstündeki “Geliştirici modu” anahtarını etkinleştir.</p></div></li>
+            <li><span>4</span><div><b data-i18n="extStep4T">“Paketlenmemiş öğe yükle”ye bas</b><p data-i18n="extStep4D">Açılan pencerede 1. adımda açtığın klasörü seç. Hepsi bu kadar.</p></div></li>
           </ol>
 
           <div class="ext-actions">
             <button type="button" class="btn primary" id="openExtension">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-              Eklenti klasörünü aç
+              <span data-i18n="openExtFolderBtn">Eklenti klasörünü aç</span>
             </button>
-            <button type="button" class="btn ghost small" id="extRefresh">Durumu yenile</button>
+            <button type="button" class="btn ghost small" id="extRefresh" data-i18n="refreshStatusBtn">Durumu yenile</button>
           </div>
           <p id="extPath" class="hint-small muted"></p>
         </section>
 
         <aside class="ext-side">
           <section class="panel">
-            <h2>Neler yapar?</h2>
+            <h2 data-i18n="extWhatTitle">Neler yapar?</h2>
             <ul class="checks">
-              <li>Chrome'da başlattığın indirmeleri Chester'a aktarır.</li>
-              <li>Sayfadaki videoları bulur, MP4 veya MP3 olarak indirmene yardım eder.</li>
-              <li>Bağlantılara sağ tıklayıp <b>Chester ile indir</b> demeni sağlar.</li>
-              <li>İndirme başlamadan dosya adını ve kayıt klasörünü seçebilirsin.</li>
+              <li data-i18n="extFeat1">Chrome indirmelerini IDM gibi otomatik olarak çok bağlantılı Chester motoruna aktarır.</li>
+              <li data-i18n="extFeat2">YouTube, Instagram, TikTok, X ve HLS/MP4 oynatıcıların üzerinde <b>Chester ile indir</b> düğmesi çıkarır.</li>
+              <li data-i18n="extFeat3"><b>Alt</b> tuşunu basılı tutarak geçici olarak tarayıcıyla normal indirebilirsin.</li>
+              <li data-i18n="extFeat4">Chester kapalıyken bile <code>chester://</code> ile uygulamayı otomatik başlatır.</li>
             </ul>
           </section>
 
           <section class="panel note-panel">
-            <h2>Küçük bir not</h2>
-            <p>Chester'ı güncelledikten sonra eklentiyi yenilemeyi unutma: Chrome'da <code>chrome://extensions</code> sayfasında eklentinin altındaki <b>Yenile</b> düğmesine bas.</p>
+            <h2 data-i18n="extNoteTitle">Güncelleme notu</h2>
+            <p data-i18n="extNoteDesc">Chester'ı güncelledikten sonra Chrome'da <code>chrome://extensions</code> sayfasından eklentideki <b>Yenile</b> düğmesine bir kez basman yeterli; açık sekmelerdeki düğmeler otomatik güncellenir.</p>
           </section>
         </aside>
       </div>
@@ -485,6 +563,19 @@
   </main>
 </div>
 
+<!-- Sürükle-Bırak Katmanı -->
+<div id="dropOverlay" class="drop-overlay" hidden aria-hidden="true">
+  <div class="drop-card">
+    <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/></svg>
+    <strong data-i18n="dropTitle">İndirmek için bırak</strong>
+    <p data-i18n="dropSub">Doğrudan bağlantı veya URL içeren .txt dosyasını buraya bırakabilirsin.</p>
+  </div>
+</div>
+
+<!-- Sağ Tık Bağlam Menüsü (IDM tarzı) -->
+<div id="contextMenu" class="ctx-menu" hidden role="menu"></div>
+
+<!-- Modal -->
 <div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modalTitle">
   <div class="modal-backdrop" data-close></div>
   <div class="modal-card" role="document">
